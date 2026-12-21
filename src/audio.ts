@@ -8,6 +8,14 @@ import type { EventName, Simulation } from './simulation.ts'
  * - Tunnel entry pressure wave ("boom")
  * - TVM-430 overspeed warning chime & Korail-style station approach melody
  */
+export type BgmTrack = 'off' | 'citypop' | 'sunset' | 'rainy'
+
+const BGM_URLS: Record<Exclude<BgmTrack, 'off'>, string> = {
+  citypop: '/audio/bgm_citypop_drive.mp3',
+  sunset: '/audio/bgm_bossa_sunset.mp3',
+  rainy: '/audio/bgm_rainy_jazz.mp3',
+}
+
 export class KtxAudio {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
@@ -15,6 +23,8 @@ export class KtxAudio {
   private windFilter: BiquadFilterNode | null = null
   private motorOsc: OscillatorNode | null = null
   private motorGain: GainNode | null = null
+  private bgmEl: HTMLAudioElement | null = null
+  private bgmTrack: BgmTrack = 'off'
   private muted = false
   private started = false
   private lastWarnAt = 0
@@ -88,6 +98,26 @@ export class KtxAudio {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(muted ? 0 : 0.42, this.ctx.currentTime, 0.05)
     }
+    if (this.bgmEl) this.bgmEl.muted = muted
+  }
+
+  setBgm(track: BgmTrack) {
+    this.bgmTrack = track
+    if (this.bgmEl) {
+      this.bgmEl.pause()
+      this.bgmEl = null
+    }
+    if (track === 'off') return
+    const el = new Audio(BGM_URLS[track])
+    el.loop = true
+    el.volume = 0.28
+    el.muted = this.muted
+    void el.play().catch(() => {})
+    this.bgmEl = el
+  }
+
+  get currentBgm(): BgmTrack {
+    return this.bgmTrack
   }
 
   update(sim: Simulation) {
@@ -183,6 +213,10 @@ export class KtxAudio {
   }
 
   dispose() {
+    if (this.bgmEl) {
+      this.bgmEl.pause()
+      this.bgmEl = null
+    }
     if (this.ctx) {
       void this.ctx.close()
       this.ctx = null

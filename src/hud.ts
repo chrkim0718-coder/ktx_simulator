@@ -3,6 +3,7 @@ import { notchLabel } from './simulation.ts'
 import { clamp, formatClock, formatDelta, formatDistance } from './lines.ts'
 import type { ForwardProfile, GradeType } from './grade.ts'
 import type { CameraMode, TimePreset, WeatherPreset } from './scene/world.ts'
+import type { BgmTrack } from './audio.ts'
 
 export interface HudCallbacks {
   onNotch: (n: number) => void
@@ -14,6 +15,7 @@ export interface HudCallbacks {
   onRate: (rate: number) => void
   onTime: (preset: TimePreset) => void
   onWeather: (weather: WeatherPreset) => void
+  onBgm: (track: BgmTrack) => void
   onMute: () => void
   onMenu: () => void
   onRecover: () => void
@@ -115,6 +117,7 @@ export class KtxHud {
           <button class="tool-btn" id="btn-rate" title="시뮬레이션 배속">1x</button>
           <button class="tool-btn" id="btn-time" title="시간대 전환">주간</button>
           <button class="tool-btn" id="btn-weather" title="날씨 전환">맑음</button>
+          <button class="tool-btn" id="btn-bgm" title="배경음악 전환">BGM OFF</button>
           <button class="tool-btn" id="btn-mute" title="음소거 (M)">소리 ON</button>
           <button class="tool-btn danger" id="btn-menu" title="노선 선택으로">메뉴</button>
         </div>
@@ -249,6 +252,20 @@ export class KtxHud {
       raining = !raining
       ;(e.currentTarget as HTMLElement).textContent = raining ? '비' : '맑음'
       this.cb.onWeather(raining ? 'rain' : 'clear')
+    })
+
+    const bgms: [BgmTrack, string][] = [
+      ['off', 'BGM OFF'],
+      ['citypop', '시티팝'],
+      ['sunset', '선셋 보사'],
+      ['rainy', '재즈'],
+    ]
+    let bgmIdx = 0
+    this.root.querySelector('#btn-bgm')?.addEventListener('click', (e) => {
+      bgmIdx = (bgmIdx + 1) % bgms.length
+      const [track, label] = bgms[bgmIdx]
+      ;(e.currentTarget as HTMLElement).textContent = label
+      this.cb.onBgm(track)
     })
   }
 

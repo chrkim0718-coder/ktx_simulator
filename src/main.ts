@@ -4,7 +4,7 @@ import { Course } from './course.ts'
 import { Simulation, type Mode } from './simulation.ts'
 import { KtxWorld, type CameraMode, type TimePreset, type WeatherPreset } from './scene/world.ts'
 import { KtxHud } from './hud.ts'
-import { KtxAudio } from './audio.ts'
+import { KtxAudio, type BgmTrack } from './audio.ts'
 import { KTX_SANCHEON } from './train/fleet.ts'
 
 declare global {
@@ -185,6 +185,10 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     onWeather: (w: WeatherPreset) => {
       world.setWeather(w)
       hud.toast(w === 'rain' ? '날씨: 우천 (와이퍼 작동)' : '날씨: 맑음', 1600)
+    },
+    onBgm: (track: BgmTrack) => {
+      audio.init()
+      audio.setBgm(track)
     },
     onMute: () => audio.setMuted(!audio.isMuted),
     onMenu: () => showLauncher(journey.route),

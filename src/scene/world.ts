@@ -9,6 +9,7 @@ import { clamp, mix } from '../lines.ts'
 import { createKtxTrain, type KtxTrainModel } from '../train/ktx-model.ts'
 import { buildCorridorChunk, CHUNK_LEN, createCorridorMaterials, type CorridorMaterials } from './corridor-ktx.ts'
 import { buildKtxStation } from './station-ktx.ts'
+import { buildSeoulLandmarks } from './landmarks-seoul.ts'
 import { HdriSkyManager, SKY_PALETTES } from './sky.ts'
 
 export type CameraMode = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
@@ -108,6 +109,9 @@ export class KtxWorld {
       this.stations.set(st.index, mesh)
       this.scene.add(mesh)
     }
+
+    // Iconic Seoul skyline landmarks (N Seoul Tower, 63 Building, Parc1, IFC, Lotte World Tower)
+    this.scene.add(buildSeoulLandmarks())
 
     this.applyLighting('day')
     this.setCameraMode('cab')
