@@ -1,5 +1,14 @@
 import * as T from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { KtxTrainSpec } from './fleet.ts'
+
+const CABIN_PASSENGERS = [
+  '/models/passengers/character-female-a.glb',
+  '/models/passengers/character-male-b.glb',
+  '/models/passengers/character-female-c.glb',
+  '/models/passengers/character-male-d.glb',
+]
+const cabinGltf = new GLTFLoader()
 
 function createUpholsteryTexture(): T.CanvasTexture {
   const c = document.createElement('canvas')
@@ -299,6 +308,31 @@ export function buildKtxCabinInterior(
       g.add(arm)
     }
   }
+
+  // Place seated 3D .glb passengers from seoul-line2 inside Car 1 seats!
+  const seatedSlots: [number, number][] = [
+    [-0.94, -5.2],
+    [0.94, -3.1],
+    [-0.46, -1.0],
+    [0.46, 1.1],
+    [-0.94, 2.2],
+    [0.94, 4.3],
+  ]
+  seatedSlots.forEach(([sx, sz], idx) => {
+    const url = CABIN_PASSENGERS[idx % CABIN_PASSENGERS.length]
+    cabinGltf.load(
+      url,
+      (gltf) => {
+        const p = gltf.scene
+        p.scale.setScalar(1.45)
+        p.position.set(sx, F + 0.28, sz)
+        p.rotation.y = Math.PI // facing forward (-Z)
+        g.add(p)
+      },
+      undefined,
+      () => {}
+    )
+  })
 
   return g
 }

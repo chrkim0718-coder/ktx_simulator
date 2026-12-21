@@ -372,9 +372,9 @@ export class KtxWorld {
     if (!this.sim.stopped || this.sim.doors < 0.5) return false
     const nearest = this.course.nearestStation(this.sim.position)
     this.platformStationIdx = nearest.index
-    this.platformX = 3.6 // right-hand granite platform edge outside Car 1
-    this.platformZ = 0
-    this.lookYaw = -Math.PI / 2 // face the parked KTX-Sancheon
+    this.platformX = 3.8 // right-hand granite platform outside Car 1 door
+    this.platformZ = -34
+    this.lookYaw = 0.22 // face along the platform toward parked KTX-Sancheon, Storyway storefront & passengers!
     this.lookPitch = 0
     this.onPlatform = true
     this.train.setCabMode(false)

@@ -6,6 +6,7 @@ import { KtxWorld, type CameraMode, type TimePreset, type WeatherPreset } from '
 import { KtxHud } from './hud.ts'
 import { KtxAudio, type BgmTrack } from './audio.ts'
 import { KTX_SANCHEON } from './train/fleet.ts'
+import { KtxLauncherMap } from './launcher-map.ts'
 
 declare global {
   interface Window {
@@ -30,78 +31,102 @@ function showLauncher(route: RouteData) {
   activeCleanup = null
 
   const stopOptions = route.stops
-    .map((s, i) => `<option value="${i}">${s.name} (${s.en}) · ${(s.d / 1000).toFixed(1)} km</option>`)
+    .map((s, i) => `<option value="${i}">${s.name}  ${s.code} (${(s.d / 1000).toFixed(1)} km)</option>`)
     .join('')
 
   app.innerHTML = `
-    <div class="launcher">
-      <div class="launcher-card">
-        <div class="launcher-header">
-          <img src="/mark.svg" alt="KTX" width="54" height="54" />
-          <div>
-            <h1>KTX-산천 3D 고속철도 시뮬레이터</h1>
-            <p>경부고속선 서울 – 광명 – 천안아산 – 오송 (${(route.length / 1000).toFixed(1)} km) MVP</p>
+    <div class="m2-shell">
+      <header class="m2-topbar">
+        <div class="m2-brand">
+          <div class="m2-logo">KTX</div>
+          <div class="m2-titles">
+            <strong>KORAIL KTX</strong>
+            <span>HIGH-SPEED SIMULATOR</span>
           </div>
+          <span class="m2-sub">비공식 팬 프로젝트 · 경부고속선 시뮬레이터</span>
+        </div>
+        <nav class="m2-tabs">
+          <span class="m2-tab active">노선 맵</span>
+          <span class="m2-tab">경부고속선 ${(route.length / 1000).toFixed(1)} km</span>
+        </nav>
+        <div class="m2-status">
+          <span class="m2-live"><i class="dot"></i>정상 운행</span>
+          <span class="m2-clock" id="m2-clock">--:--:-- KST</span>
+          <button class="m2-icon-btn" id="m2-full" title="전체화면">⛶</button>
+        </div>
+      </header>
+
+      <div id="m2-map-host"></div>
+
+      <aside class="m2-sidebar">
+        <div class="m2-search">
+          <input id="m2-search-input" type="text" placeholder="역명 검색 (서울, 광명, 천안아산, 오송)" autocomplete="off" />
+          <kbd>/</kbd>
         </div>
 
-        <div class="spec-strip">
-          <div class="spec-item"><small>차량 모델</small><strong>${KTX_SANCHEON.name}</strong></div>
-          <div class="spec-item"><small>편성 / 총장</small><strong>${KTX_SANCHEON.carCount}량 · ${KTX_SANCHEON.totalLength} m</strong></div>
-          <div class="spec-item"><small>정격 출력</small><strong>${KTX_SANCHEON.ratedPowerKw.toLocaleString()} kW</strong></div>
-          <div class="spec-item"><small>최고 영업속도</small><strong>${KTX_SANCHEON.maxSpeedKmh} km/h (TVM-430)</strong></div>
-        </div>
+        <section class="m2-card">
+          <div class="m2-card-head">
+            <div class="m2-line-badge">KTX</div>
+            <div>
+              <small>비공식 팬 프로젝트</small>
+              <h2>경부고속선</h2>
+              <p>Gyeongbu High-Speed Line</p>
+            </div>
+            <span class="m2-live small"><i class="dot"></i>정상 운행</span>
+          </div>
 
-        <div class="route-preview">
-          <div class="station-dots">
-            ${route.stops.map((s) => `<span class="station-dot">${s.name}</span>`).join('<span>→</span>')}
+          <div class="m2-hero">
+            <img src="/art/ktx-hero.png" alt="KTX-산천" />
+            <div class="m2-hero-caption">
+              <strong>${KTX_SANCHEON.series}호대 KTX-산천</strong>
+              <span>${KTX_SANCHEON.carCount}량 편성 · ${KTX_SANCHEON.maxSpeedKmh} km/h</span>
+            </div>
           </div>
-          <span>최대 구배 24‰ · 장대터널 · 고가교</span>
-        </div>
 
-        <div class="form-grid">
-          <div class="field">
-            <label for="sel-dir">운행 방향</label>
-            <select id="sel-dir">
-              <option value="1">하행 (서울 → 오송)</option>
-              <option value="-1">상행 (오송 → 서울)</option>
-            </select>
+          <div class="m2-selectors">
+            <div class="m2-sel-rows">
+              <div class="m2-sel-row">
+                <label for="sel-start">출발역</label>
+                <select id="sel-start">${stopOptions}</select>
+              </div>
+              <div class="m2-sel-row">
+                <label for="sel-dir">운행 방향</label>
+                <select id="sel-dir">
+                  <option value="1">하행 (서울 → 오송)</option>
+                  <option value="-1">상행 (오송 → 서울)</option>
+                </select>
+              </div>
+            </div>
+            <button class="m2-swap-btn" id="btn-swap" title="상/하행 전환">⇅</button>
           </div>
-          <div class="field">
-            <label for="sel-start">출발역</label>
-            <select id="sel-start">${stopOptions}</select>
-          </div>
-          <div class="field">
-            <label for="sel-time">시간대</label>
-            <select id="sel-time">
+
+          <div class="m2-mini-opts">
+            <select id="sel-time" title="시간대">
               <option value="day">주간 (맑음)</option>
               <option value="sunset">석양 (노을)</option>
-              <option value="night">야간 (전조등)</option>
+              <option value="night">야간 (별빛)</option>
+            </select>
+            <select id="sel-assist" title="운전 보조">
+              <option value="off">수동 제어</option>
+              <option value="on">ATC 보조 ON</option>
             </select>
           </div>
-          <div class="field">
-            <label for="sel-assist">운전 보조</label>
-            <select id="sel-assist">
-              <option value="off">수동 제어 (기관사 직접 감속)</option>
-              <option value="on">ATC 감속 보조 ON</option>
-            </select>
+
+          <div class="m2-cta-row">
+            <button class="m2-btn-ride" id="start-ride">승차하기</button>
+            <button class="m2-btn-drive" id="start-drive">운전하기</button>
           </div>
-        </div>
+        </section>
+      </aside>
 
-        <div class="launcher-actions">
-          <button class="primary-btn" id="start-drive">기관사 수동 운전 시작</button>
-          <button class="secondary-btn" id="start-ride">자동 주행 (승객 모드)</button>
-        </div>
-
-        <div class="key-hints">
-          <span><b>W / ↑</b> 가속 (P1~P5)</span>
-          <span><b>S / ↓</b> 제동 (B1~B7)</span>
-          <span><b>Space</b> 비상제동 (EB)</span>
-          <span><b>C</b> 정속주행</span>
-          <span><b>D</b> 출입문</span>
-          <span><b>1~5</b> 시점 전환</span>
-          <span><b>마우스 드래그</b> 시선 이동</span>
-        </div>
+      <div class="m2-pill-tr">운행 열차 <b>6</b>편성</div>
+      <div class="m2-pill-bc">노선 <span class="m2-line-chip">KTX</span></div>
+      <div class="m2-zoom-br">
+        <button id="m2-zoom-reset" title="초기화">⌖</button>
+        <button id="m2-zoom-in" title="확대">+</button>
+        <button id="m2-zoom-out" title="축소">−</button>
       </div>
+      <div class="m2-footer-bl">경부고속선 · KTX-산천 6편성 운행 중</div>
     </div>
   `
 
@@ -109,10 +134,57 @@ function showLauncher(route: RouteData) {
   const startSel = app.querySelector<HTMLSelectElement>('#sel-start')!
   const timeSel = app.querySelector<HTMLSelectElement>('#sel-time')!
   const assistSel = app.querySelector<HTMLSelectElement>('#sel-assist')!
+  const clockEl = app.querySelector<HTMLElement>('#m2-clock')!
+  const searchInput = app.querySelector<HTMLInputElement>('#m2-search-input')!
 
+  const updateClock = () => {
+    const kst = new Date(Date.now() + 9 * 3600000).toISOString().slice(11, 19)
+    clockEl.textContent = `${kst} KST`
+  }
+  updateClock()
+  const clockTimer = window.setInterval(updateClock, 1000)
+
+  const mapHost = app.querySelector<HTMLElement>('#m2-map-host')!
+  const launcherMap = new KtxLauncherMap(mapHost, {
+    route,
+    selectedStopIndex: 0,
+    dir: 1,
+    onSelectStop: (idx) => {
+      startSel.value = String(idx)
+      if (idx === route.stops.length - 1) dirSel.value = '-1'
+      else if (idx === 0) dirSel.value = '1'
+      launcherMap.setSelection(idx, Number(dirSel.value) as Dir)
+    },
+  })
+
+  startSel.addEventListener('change', () => {
+    launcherMap.setSelection(Number(startSel.value), Number(dirSel.value) as Dir)
+  })
   dirSel.addEventListener('change', () => {
     const dir = Number(dirSel.value) as Dir
     startSel.value = dir === 1 ? '0' : String(route.stops.length - 1)
+    launcherMap.setSelection(Number(startSel.value), dir)
+  })
+  app.querySelector('#btn-swap')!.addEventListener('click', () => {
+    dirSel.value = dirSel.value === '1' ? '-1' : '1'
+    dirSel.dispatchEvent(new Event('change'))
+  })
+  searchInput.addEventListener('input', () => {
+    const q = searchInput.value.trim().toLowerCase()
+    if (!q) return
+    const idx = route.stops.findIndex((s) => s.name.includes(q) || s.en.toLowerCase().includes(q))
+    if (idx >= 0) {
+      startSel.value = String(idx)
+      launcherMap.setSelection(idx, Number(dirSel.value) as Dir)
+    }
+  })
+
+  app.querySelector('#m2-zoom-in')!.addEventListener('click', () => launcherMap.zoomBy(1.22))
+  app.querySelector('#m2-zoom-out')!.addEventListener('click', () => launcherMap.zoomBy(0.82))
+  app.querySelector('#m2-zoom-reset')!.addEventListener('click', () => launcherMap.resetView())
+  app.querySelector('#m2-full')!.addEventListener('click', () => {
+    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.()
+    else void document.exitFullscreen?.()
   })
 
   const launch = (mode: Mode) => {
@@ -126,6 +198,11 @@ function showLauncher(route: RouteData) {
 
   app.querySelector('#start-drive')!.addEventListener('click', () => launch('drive'))
   app.querySelector('#start-ride')!.addEventListener('click', () => launch('ride'))
+
+  activeCleanup = () => {
+    window.clearInterval(clockTimer)
+    launcherMap.dispose()
+  }
 }
 
 function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAssist: boolean) {

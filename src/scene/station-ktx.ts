@@ -82,6 +82,122 @@ function createCarNumberTexture(num: number): T.CanvasTexture {
   return tex
 }
 
+function createOldSeoulBrickTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  // Historic red brick masonry
+  ctx.fillStyle = '#8b3a2e'
+  ctx.fillRect(0, 0, 512, 256)
+  ctx.fillStyle = '#732c22'
+  for (let y = 0; y < 256; y += 8) {
+    const off = (y / 8) % 2 === 0 ? 0 : 12
+    for (let x = off; x < 512; x += 24) {
+      ctx.fillRect(x, y, 21, 6)
+    }
+  }
+  // White granite horizontal stone bands & pilasters
+  ctx.fillStyle = '#d6cfc2'
+  ctx.fillRect(0, 0, 512, 18)
+  ctx.fillRect(0, 122, 512, 14)
+  ctx.fillRect(0, 236, 512, 20)
+  for (let x = 0; x < 512; x += 64) {
+    ctx.fillStyle = '#cdc5b6'
+    ctx.fillRect(x, 0, 10, 256)
+    // Classical arched windows (2 rows)
+    for (const wy of [42, 158]) {
+      ctx.fillStyle = '#e2dcd0'
+      ctx.beginPath()
+      ctx.arc(x + 37, wy + 18, 17, Math.PI, 0)
+      ctx.lineTo(x + 54, wy + 62)
+      ctx.lineTo(x + 20, wy + 62)
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillStyle = '#1e293b'
+      ctx.beginPath()
+      ctx.arc(x + 37, wy + 19, 13, Math.PI, 0)
+      ctx.lineTo(x + 50, wy + 58)
+      ctx.lineTo(x + 24, wy + 58)
+      ctx.closePath()
+      ctx.fill()
+      // Warm interior window glow
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)'
+      ctx.fillRect(x + 26, wy + 22, 22, 34)
+    }
+  }
+  const tex = new T.CanvasTexture(c)
+  tex.wrapS = T.RepeatWrapping
+  tex.wrapT = T.RepeatWrapping
+  tex.repeat.set(2, 1)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createGlassCurtainTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#1d3550'
+  ctx.fillRect(0, 0, 256, 256)
+  // Glass panes with sky reflection & warm interior floor bands
+  for (let y = 0; y < 256; y += 64) {
+    ctx.fillStyle = '#2d4f73'
+    ctx.fillRect(4, y + 6, 248, 48)
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.24)'
+    ctx.fillRect(8, y + 24, 240, 24)
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.25)'
+    ctx.fillRect(8, y + 8, 240, 12)
+  }
+  // Crisp dark metallic curtain-wall mullions
+  ctx.fillStyle = '#0f172a'
+  for (let x = 0; x < 256; x += 32) ctx.fillRect(x, 0, 4, 256)
+  for (let y = 0; y < 256; y += 64) ctx.fillRect(0, y, 256, 6)
+  const tex = new T.CanvasTexture(c)
+  tex.wrapS = T.RepeatWrapping
+  tex.wrapT = T.RepeatWrapping
+  tex.repeat.set(4, 2)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createStorywayStorefrontTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  // Stainless steel cladding + warm lit store interior window
+  ctx.fillStyle = '#cbd5e1'
+  ctx.fillRect(0, 0, 512, 256)
+  ctx.fillStyle = '#1e293b'
+  ctx.fillRect(16, 18, 480, 212)
+  // Warm interior retail background
+  ctx.fillStyle = '#fef3c7'
+  ctx.fillRect(24, 26, 320, 196)
+  // Drink & snack shelves
+  const prodCols = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#0ea5e9']
+  for (let row = 0; row < 4; row++) {
+    ctx.fillStyle = '#475569'
+    ctx.fillRect(32, 56 + row * 42, 300, 5)
+    for (let col = 0; col < 14; col++) {
+      ctx.fillStyle = prodCols[(row * 5 + col) % prodCols.length]
+      ctx.fillRect(38 + col * 21, 34 + row * 42, 15, 22)
+    }
+  }
+  // Sliding glass entrance door on right
+  ctx.fillStyle = '#334155'
+  ctx.fillRect(358, 26, 130, 200)
+  ctx.fillStyle = 'rgba(186, 230, 253, 0.35)'
+  ctx.fillRect(366, 34, 54, 186)
+  ctx.fillRect(426, 34, 54, 186)
+  ctx.fillStyle = '#0052a4'
+  ctx.fillRect(366, 118, 114, 14)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
 function createStorywaySignTexture(): T.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 512
@@ -280,13 +396,14 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
     opacity: st.stop.style !== 'underground' ? 0.56 : 1.0,
     clearcoat: 0.9,
   })
+  const glassCurtainTex = createGlassCurtainTexture()
   const glassCurtainMat = new T.MeshPhysicalMaterial({
-    color: 0x7dd3fc,
-    roughness: 0.12,
-    metalness: 0.35,
+    map: glassCurtainTex,
+    roughness: 0.16,
+    metalness: 0.45,
     transparent: true,
-    opacity: 0.68,
-    clearcoat: 1.0,
+    opacity: 0.88,
+    clearcoat: 0.9,
   })
   const warmRoomMat = new T.MeshBasicMaterial({ color: 0xfff3d6 })
 
@@ -360,17 +477,19 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
 
     // Right-hand main platform rich Korean KTX props: Storyway kiosk, vending machines, info totems, recycling bins
     if (s === 1) {
-      // 1) STORYWAY KTX Platform Convenience Kiosk
+      // 1) STORYWAY KTX Platform Convenience Kiosk with full lit storefront window
       const story = new T.Group()
       story.position.set(px + 1.3, platformH, -len * 0.08)
-      const sBody = new T.Mesh(new T.BoxGeometry(2.8, 2.7, 7.2), new T.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 }))
+      const cladMat = new T.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.45 })
+      const storefrontMat = new T.MeshBasicMaterial({ map: createStorywayStorefrontTexture() })
+      const sBody = new T.Mesh(
+        new T.BoxGeometry(2.8, 2.7, 7.2),
+        [cladMat, storefrontMat, cladMat, cladMat, cladMat, cladMat]
+      )
       sBody.position.y = 1.35
       story.add(sBody)
-      const sGlass = new T.Mesh(new T.BoxGeometry(0.12, 1.5, 5.6), glassCurtainMat)
-      sGlass.position.set(-1.42, 1.45, 0)
-      story.add(sGlass)
-      const sSign = new T.Mesh(new T.BoxGeometry(0.18, 0.72, 7.2), new T.MeshBasicMaterial({ map: createStorywaySignTexture() }))
-      sSign.position.set(-1.42, 2.75, 0)
+      const sSign = new T.Mesh(new T.BoxGeometry(2.96, 0.72, 7.36), new T.MeshBasicMaterial({ map: createStorywaySignTexture() }))
+      sSign.position.set(0, 2.86, 0)
       story.add(sSign)
       group.add(story)
 
@@ -428,12 +547,13 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
     concRoof.position.set(centerX + 4, roofH + 5.6, -18)
     group.add(concRoof)
 
-    // Iconic Old Seoul Station (구 서울역사 - 문화역서울284: red brick facade + copper green Byzantine dome) on East side!
+    // Iconic Old Seoul Station (구 서울역사 - 문화역서울284: detailed red-brick masonry + arched windows + copper dome!)
     const oldStation = new T.Group()
     oldStation.position.set(sideOffset + 22, 0, -28)
-    const brickMat = new T.MeshStandardMaterial({ color: 0x8f392c, roughness: 0.85 })
+    const brickTex = createOldSeoulBrickTexture()
+    const brickMat = new T.MeshStandardMaterial({ map: brickTex, roughness: 0.82 })
     const stoneMat = new T.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.78 })
-    const copperMat = new T.MeshStandardMaterial({ color: 0x3b7a6c, roughness: 0.45, metalness: 0.45 })
+    const copperMat = new T.MeshStandardMaterial({ color: 0x3b7a6c, roughness: 0.42, metalness: 0.5 })
 
     const mainHall = new T.Mesh(new T.BoxGeometry(22, 16, 46), brickMat)
     mainHall.position.y = 8
