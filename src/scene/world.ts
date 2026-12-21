@@ -522,7 +522,7 @@ export class KtxWorld {
 
     // Keep real-time sun shadow frustum & far-horizon ground centered on the front of the train
     const leadPos = this.train.cars[0].position
-    this.horizonGround.position.set(leadPos.x, leadPos.y - 14.5, leadPos.z)
+    this.horizonGround.position.set(leadPos.x, leadPos.y - 19.5, leadPos.z)
     const p = SKY_PALETTES[this.timePreset]
     this.sunTarget.position.copy(leadPos)
     this.sunLight.position.set(
@@ -579,6 +579,21 @@ export class KtxWorld {
 
     this.updateCamera(nowSec, speedKmh)
     this.sky.update(nowSec, this.weather, this.precipitation.lightning, 1 - this.eyeOutside, this.camera.position)
+
+    // Update animated seoul-line2 Han River water shader uniforms every frame!
+    const wu = this.mats.water.uniforms
+    wu.phase.value = nowSec * 1.4
+    wu.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize()
+    wu.uSunColor.value.setHex(p.sunColor)
+    wu.uZenith.value.setHex(this.timePreset === 'night' ? 0x091224 : this.timePreset === 'sunset' ? 0x2c3c68 : 0x2b64b8)
+    wu.uHorizonSun.value.setHex(this.timePreset === 'night' ? 0x1a263e : this.timePreset === 'sunset' ? 0xf59e6c : 0xd8eaf8)
+    wu.uHorizonAway.value.setHex(this.timePreset === 'night' ? 0x111a2c : this.timePreset === 'sunset' ? 0x6c7fa0 : 0xc0daf0)
+    wu.uFogColor.value.copy(this.fog.color)
+    wu.uFogDensity.value = this.fog.density
+    wu.uLamps.value = this.timePreset === 'night' ? 1.0 : this.timePreset === 'sunset' ? 0.35 : 0.0
+    wu.uLightning.value = this.precipitation.lightning
+    wu.uWet.value = isWet ? 1.0 : 0.0
+    wu.uSnow.value = this.weather === 'snow' ? 1.0 : 0.0
 
     // Step full seoul-line2 GPU 3D precipitation + windshield/lightning overlay
     const activeCar = this.cameraMode === 'passenger' || this.cameraMode === 'window' ? this.train.cars[1] : this.train.cars[0]

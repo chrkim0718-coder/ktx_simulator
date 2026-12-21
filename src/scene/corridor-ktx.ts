@@ -36,8 +36,140 @@ export interface CorridorMaterials {
   treeFoliage: T.MeshStandardMaterial
   kmPost: T.MeshBasicMaterial
   road: T.MeshStandardMaterial
-  water: T.MeshPhysicalMaterial
+  water: T.ShaderMaterial
   dispose: () => void
+}
+
+/** Ported directly from seoul-line2/src/scene/rivers.ts: animated Han River water shader with Fresnel sky reflection, wind ripples, sun glitter & night city twinkles */
+function createHanRiverWaterMaterial(): T.ShaderMaterial {
+  const waterVertex = /* glsl */ `
+    varying vec3 vPos;
+    void main() {
+      vec4 p = modelMatrix * vec4(position, 1.0);
+      vPos = p.xyz;
+      gl_Position = projectionMatrix * viewMatrix * p;
+    }
+  `
+  const waterPixel = /* glsl */ `
+    varying vec3 vPos;
+    uniform float phase;
+    uniform vec3 uSunDir;
+    uniform vec3 uSunColor;
+    uniform vec3 uZenith;
+    uniform vec3 uHorizonSun;
+    uniform vec3 uHorizonAway;
+    uniform vec3 uFogColor;
+    uniform float uFogDensity;
+    uniform float uLamps;
+    uniform float uLightning;
+    uniform float uWet;
+    uniform float uSnow;
+
+    float randomWave(vec2 p) {
+      vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
+    float wavesAt(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(randomWave(i), randomWave(i + vec2(1.0, 0.0)), f.x),
+        mix(randomWave(i + vec2(0.0, 1.0)), randomWave(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+    float waveHeight(vec2 p, float footprint, float gust) {
+      float swell = wavesAt(p * vec2(0.042, 0.22) + vec2(-phase * 0.10, phase * 0.32));
+      float a = wavesAt(p * vec2(0.24, 1.75) + vec2(phase * 0.29, -phase * 0.68));
+      float b = wavesAt(p * vec2(1.05, 5.2) + vec2(-phase * 0.26, phase * 1.32));
+      float cap = wavesAt(p * vec2(2.8, 9.6) + vec2(phase * 0.55, phase * 2.1));
+      float h = (swell - 0.5) * 0.40 * (1.0 - smoothstep(2.5, 18.0, footprint));
+      h += (a - 0.5) * 0.44 * gust * (1.0 - smoothstep(0.35, 2.5, footprint));
+      h += (b - 0.5) * (0.20 + 0.16 * uWet) * gust * (1.0 - smoothstep(0.08, 0.6, footprint));
+      h += (cap - 0.5) * (0.06 + 0.14 * uWet) * (1.0 - smoothstep(0.03, 0.28, footprint));
+      return h;
+    }
+    void main() {
+      vec3 toEye = cameraPosition - vPos;
+      float r = length(toEye);
+      vec3 eye = toEye / max(r, 1e-4);
+      vec2 p = mat2(0.73, -0.68, 0.68, 0.73) * vPos.xz;
+      float footprint = length(fwidth(p));
+      float patchN = wavesAt(p * vec2(0.011, 0.024) + vec2(phase * 0.015, -phase * 0.025));
+      float gust = mix(0.42, 1.25, smoothstep(0.24, 0.78, patchN));
+      float eps = 0.35;
+      float h0 = waveHeight(p, footprint, gust);
+      float hx = waveHeight(p + vec2(eps, 0.0), footprint, gust);
+      float hz = waveHeight(p + vec2(0.0, eps), footprint, gust);
+      float distFade = 1.0 - smoothstep(90.0, 1100.0, r);
+      float slopeScale = (1.95 + 0.55 * uWet) * distFade;
+      vec3 nLocal = normalize(vec3((h0 - hx) * slopeScale, 1.0, (h0 - hz) * slopeScale));
+      vec3 N = normalize(vec3(nLocal.x * 0.73 + nLocal.z * 0.68, nLocal.y, -nLocal.x * 0.68 + nLocal.z * 0.73));
+
+      float ndv = max(dot(N, eye), 0.0);
+      float fresnel = 0.06 + 0.78 * pow(1.0 - ndv, 3.6);
+      vec3 refl = reflect(-eye, N);
+      refl.y = max(refl.y, 0.0);
+      vec2 sunFlat = normalize(uSunDir.xz + vec2(1e-5, 0.0));
+      vec2 reflFlat = normalize(refl.xz + vec2(1e-5, 0.0));
+      float toward = pow(max(dot(reflFlat, sunFlat) * 0.5 + 0.5, 0.0), 2.6);
+      vec3 horizon = mix(uHorizonAway, uHorizonSun, toward);
+      vec3 skyRefl = mix(horizon, uZenith, smoothstep(0.0, 0.48, refl.y));
+
+      // Deep realistic Han River slate-teal water body
+      vec3 baseDeep = mix(vec3(0.024, 0.062, 0.095), vec3(0.048, 0.074, 0.098), uSnow);
+      vec3 deep = mix(baseDeep, uZenith * 0.36, 0.26);
+      deep += vec3(0.024, 0.040, 0.052) * h0 * distFade;
+      vec3 col = mix(deep, skyRefl, clamp(fresnel * 0.95, 0.14, 0.82));
+
+      // Anisotropic sun glitter path across the rippling Han River
+      vec3 halfVec = normalize(eye + uSunDir);
+      float ndh = max(dot(N, halfVec), 0.0);
+      float sunVis = smoothstep(-0.08, 0.12, uSunDir.y);
+      float roughExp = mix(190.0, 75.0, clamp(uWet * 0.7 + uSnow * 0.55, 0.0, 1.0));
+      float specTight = pow(ndh, roughExp) * (3.0 - 1.1 * uWet) * sunVis;
+      float specMid = pow(ndh, 28.0) * (0.34 + 0.24 * uSnow) * sunVis;
+      float specBroad = pow(ndh, 10.0) * 0.22 * sunVis;
+      col += uSunColor * (specTight + specMid + specBroad) * (0.48 + 0.52 * distFade);
+
+      // Nighttime Seoul city-light reflections twinkling across ripples
+      if (uLamps > 0.05) {
+        float cityWave = wavesAt(p * vec2(0.09, 0.52) + vec2(phase * 0.18, -phase * 0.42));
+        float streak = pow(max(0.0, sin(vPos.x * 0.042 + h0 * 6.0) * 0.5 + 0.5), 16.0);
+        float twinkle = pow(max(0.0, cityWave), 3.0) * streak * uLamps * (0.2 + 0.8 * fresnel);
+        vec3 lampTint = mix(vec3(1.0, 0.72, 0.38), vec3(0.62, 0.84, 1.0), step(0.55, fract(vPos.x * 0.013)));
+        col += lampTint * twinkle * 0.68 * (1.0 - smoothstep(180.0, 2200.0, r));
+      }
+
+      if (uLightning > 0.005) {
+        col += vec3(0.75, 0.85, 1.0) * uLightning * (0.3 + 0.7 * fresnel);
+      }
+
+      float fogF = 1.0 - exp(-uFogDensity * uFogDensity * r * r);
+      col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+  return new T.ShaderMaterial({
+    vertexShader: waterVertex,
+    fragmentShader: waterPixel,
+    uniforms: {
+      phase: { value: 0 },
+      uSunDir: { value: new T.Vector3(0.6, 0.35, 0.7) },
+      uSunColor: { value: new T.Color(0xfff0d4) },
+      uZenith: { value: new T.Color(0x2b64b8) },
+      uHorizonSun: { value: new T.Color(0xd4e6f7) },
+      uHorizonAway: { value: new T.Color(0xc4dbf0) },
+      uFogColor: { value: new T.Color(0xbed3e8) },
+      uFogDensity: { value: 0.00025 },
+      uLamps: { value: 0.0 },
+      uLightning: { value: 0.0 },
+      uWet: { value: 0.0 },
+      uSnow: { value: 0.0 },
+    },
+  })
 }
 
 function createExpresswayTexture(): T.CanvasTexture {
@@ -160,9 +292,9 @@ export function createCorridorMaterials(): CorridorMaterials {
     map: metalDiff,
     normalMap: metalNor,
     roughnessMap: metalRough,
-    color: 0x8090a4,
-    metalness: 0.62,
-    roughness: 0.36,
+    color: 0x9fb0ba,
+    metalness: 0.56,
+    roughness: 0.38,
   })
   const terrain = new T.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 })
   const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, normalScale: new T.Vector2(0.25, 0.25), color: 0xdce2e8, roughness: 0.9 })
@@ -182,6 +314,7 @@ export function createCorridorMaterials(): CorridorMaterials {
     vertexColors: true,
     roughness: 0.98,
     metalness: 0.0,
+    side: T.DoubleSide,
     flatShading: false,
   })
   const building = new T.MeshStandardMaterial({ map: facadeTex, color: 0xf4eee4, roughness: 0.48, metalness: 0.14 })
@@ -199,7 +332,7 @@ export function createCorridorMaterials(): CorridorMaterials {
   const kmPost = new T.MeshBasicMaterial({ color: 0xf8fafc })
   const roadTex = createExpresswayTexture()
   const road = new T.MeshStandardMaterial({ map: roadTex, roughness: 0.88 })
-  const water = new T.MeshPhysicalMaterial({ color: 0x1d5e94, roughness: 0.12, metalness: 0.25, clearcoat: 0.95 })
+  const water = createHanRiverWaterMaterial()
 
   const mats = [
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
@@ -266,7 +399,7 @@ function buildOrganicMountainStrip(
   const cosY = Math.cos(yaw)
   const sinY = Math.sin(yaw)
 
-  // 1) Displace vertices using TRUE world-space coordinates (wx, wz)
+  // 1) Displace vertices using TRUE world-space coordinates (wx, wz) with guaranteed grounded inner/outer skirts!
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i)
     const lz = pos.getZ(i)
@@ -274,10 +407,13 @@ function buildOrganicMountainStrip(
     const wx = frameX + localX * cosY + lz * sinY
     const wz = frameZ - localX * sinY + lz * cosY
     const lateralDist = Math.abs(localX)
-    const h = ridgeHeight(wx, wz, lateralDist, isFarLayer ? 1.85 : 1.0)
-    // Tuck outer/inner skirt edges slightly below groundY so zero sky gap ever appears
-    const edgeDrop = Math.abs(lx) > width * 0.47 ? -4.0 : 0
-    pos.setY(i, h + edgeDrop)
+    // Smooth inner-edge zero ramp guarantees the mountain base ALWAYS meets the ground (ZERO floating ridges in sky!)
+    const innerFrac = (side > 0 ? lx + width / 2 : width / 2 - lx) / width
+    const innerRamp = Math.max(0, Math.min(1, innerFrac / 0.22))
+    const outerRamp = Math.max(0, Math.min(1, (1 - innerFrac) / 0.14))
+    const h = ridgeHeight(wx, wz, lateralDist, isFarLayer ? 1.85 : 1.0) * (innerRamp * innerRamp) * outerRamp
+    const skirtDrop = innerFrac < 0.03 || innerFrac > 0.97 ? -12.0 : 0
+    pos.setY(i, h + skirtDrop)
   }
 
   // 2) Compute true vertex normals FIRST so we can color steep cliffs with granite rock!
@@ -486,7 +622,7 @@ export function buildCorridorChunk(
         exitSign.position.set(3.85, 2.25, 0)
         seg.add(exitSign)
       }
-    } else if ((env === 'viaduct' || env === 'bridge') && !inStation) {
+    } else if (env === 'viaduct' && !inStation) {
       for (const bx of [2.95, -TRACK_SEP - 2.95]) {
         const low = new T.Mesh(barrierLowGeo, mats.barrierLower)
         low.position.set(bx, 0.5, 0)
@@ -501,21 +637,53 @@ export function buildCorridorChunk(
         pier.position.set(-TRACK_SEP / 2, -9.4, 0)
         seg.add(pier)
       }
-      if (env === 'bridge') {
-        for (const bx of [2.95, -TRACK_SEP - 2.95]) {
-          const col = new T.Mesh(trussColGeo, mats.truss)
-          col.position.set(bx, 3.6, 0)
-          col.castShadow = true
-          seg.add(col)
+    } else if (env === 'bridge' && !inStation) {
+      // Iconic Han River Railway Bridge (한강철교): silver-steel Warren truss arches + open handrails + lower plate girders + cutwater piers + animated Han River!
+      const girderGeo = new T.BoxGeometry(0.42, 1.25, SUB_LEN + 0.35)
+      const topChordGeo = new T.BoxGeometry(0.38, 0.44, SUB_LEN + 0.35)
+      const diagGeo = new T.BoxGeometry(0.26, 8.6, 0.26)
+      const railBarGeo = new T.BoxGeometry(0.10, 0.08, SUB_LEN + 0.35)
+
+      for (const bx of [3.05, -TRACK_SEP - 3.05]) {
+        // Lower steel plate girder & open safety handrail (wide unobstructed panoramic Han River view!)
+        const girder = new T.Mesh(girderGeo, mats.truss)
+        girder.position.set(bx, -0.58, 0)
+        seg.add(girder)
+        const handrail = new T.Mesh(railBarGeo, mats.truss)
+        handrail.position.set(bx, 1.18, 0)
+        seg.add(handrail)
+
+        // Silver-steel Warren-truss vertical posts, upper chord & X/V diagonals!
+        const col = new T.Mesh(trussColGeo, mats.truss)
+        col.position.set(bx, 3.6, 0)
+        col.castShadow = true
+        seg.add(col)
+        const topChord = new T.Mesh(topChordGeo, mats.truss)
+        topChord.position.set(bx, 7.25, 0)
+        seg.add(topChord)
+        for (const dz of [-SUB_LEN * 0.25, SUB_LEN * 0.25]) {
+          const diag = new T.Mesh(diagGeo, mats.truss)
+          diag.position.set(bx, 3.6, dz)
+          diag.rotation.x = dz < 0 ? 0.58 : -0.58
+          seg.add(diag)
         }
-        const top = new T.Mesh(trussTopGeo, mats.truss)
-        top.position.set(-TRACK_SEP / 2, 7.2, 0)
-        top.castShadow = true
-        seg.add(top)
-        const river = new T.Mesh(new T.PlaneGeometry(1100, SUB_LEN + 2.5), mats.water)
-        river.rotation.x = -Math.PI / 2
-        river.position.set(-TRACK_SEP / 2, -11.5, 0)
-        seg.add(river)
+      }
+      // Overhead cross-portal beam + wind-bracing struts
+      const top = new T.Mesh(trussTopGeo, mats.truss)
+      top.position.set(-TRACK_SEP / 2, 7.25, 0)
+      top.castShadow = true
+      seg.add(top)
+      if (s % 2 === 0) {
+        // Massive concrete Han River pier + streamlined upstream/downstream cutwaters (쇄빙선 교각)
+        const pier = new T.Mesh(pierGeo, mats.viaduct)
+        pier.position.set(-TRACK_SEP / 2, -9.4, 0)
+        seg.add(pier)
+        for (const cx of [3.8, -TRACK_SEP - 3.8]) {
+          const cutwater = new T.Mesh(new T.BoxGeometry(2.4, 15.5, 1.8), mats.viaduct)
+          cutwater.position.set(cx, -10.2, 0)
+          cutwater.rotation.y = Math.PI / 4
+          seg.add(cutwater)
+        }
       }
     } else if (env === 'open' && !inStation) {
       for (const bx of [3.1, -TRACK_SEP - 3.1]) {
@@ -541,9 +709,13 @@ export function buildCorridorChunk(
 
     // 5) Organic terrain, real photographic trees, and Seoul urban skyline (NEVER spawn land/buildings/trees on river bridges!)
     if (env === 'bridge' && s === 2) {
-      // On river bridges (Han River, Anseongcheon): keep river 100% clear of buildings/trees, only distant mountains on far horizon!
+      // Single clean 120m animated Han River water sheet per chunk (zero overlap/Z-fighting on curves!)
+      const river = new T.Mesh(new T.PlaneGeometry(2600, CHUNK_LEN + 26), mats.water)
+      river.rotation.x = -Math.PI / 2
+      river.position.set(-TRACK_SEP / 2, -11.2, 0)
+      seg.add(river)
       for (const side of [-1, 1] as const) {
-        seg.add(buildOrganicMountainStrip(side, -13, f.x, f.z, f.yaw, mats.farMountain, side * 220, true))
+        seg.add(buildOrganicMountainStrip(side, -13, f.x, f.z, f.yaw, mats.farMountain, side * 260, true))
       }
     } else if (env !== 'tunnel' && env !== 'bridge' && s === 2) {
       const groundY = env === 'viaduct' ? -13 : -0.55
