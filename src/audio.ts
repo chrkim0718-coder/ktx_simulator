@@ -8,13 +8,18 @@ import type { EventName, Simulation } from './simulation.ts'
  * - Tunnel entry pressure wave ("boom")
  * - TVM-430 overspeed warning chime & Korail-style station approach melody
  */
-export type BgmTrack = 'off' | 'citypop' | 'sunset' | 'rainy'
+export type BgmTrack = 'off' | 'mix' | 'citypop' | 'folk' | 'piano' | 'lofi' | 'jazz' | 'sunset' | 'orchestra' | 'synthwave'
 
-const BGM_URLS: Record<Exclude<BgmTrack, 'off'>, string> = {
-  citypop: '/audio/bgm_citypop_drive.mp3',
-  sunset: '/audio/bgm_bossa_sunset.mp3',
-  rainy: '/audio/bgm_rainy_jazz.mp3',
-}
+const BGM_PLAYLIST: { id: Exclude<BgmTrack, 'off' | 'mix'>; label: string; url: string }[] = [
+  { id: 'citypop', label: '시티팝 드라이브', url: '/audio/bgm_citypop_drive.mp3' },
+  { id: 'folk', label: '어쿠스틱 포크', url: '/audio/bgm_acoustic_folk.mp3' },
+  { id: 'piano', label: '클래식 피아노', url: '/audio/bgm_classical_piano.mp3' },
+  { id: 'lofi', label: '로파이 카페', url: '/audio/bgm_lofi_cafe.mp3' },
+  { id: 'jazz', label: '재즈 라운지', url: '/audio/bgm_jazz_lounge.mp3' },
+  { id: 'sunset', label: '선셋 보사노바', url: '/audio/bgm_bossa_sunset.mp3' },
+  { id: 'orchestra', label: '오케스트라', url: '/audio/bgm_orchestral_hope.mp3' },
+  { id: 'synthwave', label: '신스웨이브', url: '/audio/bgm_synthwave_night.mp3' },
+]
 
 export class KtxAudio {
   private ctx: AudioContext | null = null
@@ -25,6 +30,8 @@ export class KtxAudio {
   private motorGain: GainNode | null = null
   private bgmEl: HTMLAudioElement | null = null
   private bgmTrack: BgmTrack = 'off'
+  private mixIndex = 0
+  onTrackChange: (label: string) => void = () => {}
   private muted = false
   private started = false
   private lastWarnAt = 0
@@ -108,12 +115,38 @@ export class KtxAudio {
       this.bgmEl = null
     }
     if (track === 'off') return
-    const el = new Audio(BGM_URLS[track])
-    el.loop = true
+    if (track === 'mix') {
+      this.playMixNext()
+      return
+    }
+    const item = BGM_PLAYLIST.find((p) => p.id === track)
+    if (!item) return
+    this.playUrl(item.url, item.label, false)
+  }
+
+  private playMixNext() {
+    const item = BGM_PLAYLIST[this.mixIndex % BGM_PLAYLIST.length]
+    this.mixIndex = (this.mixIndex + 1 + Math.floor(Math.random() * 2)) % BGM_PLAYLIST.length
+    this.playUrl(item.url, item.label, true)
+  }
+
+  private playUrl(url: string, label: string, autoNext: boolean) {
+    if (this.bgmEl) {
+      this.bgmEl.pause()
+      this.bgmEl = null
+    }
+    const el = new Audio(url)
+    el.loop = !autoNext
     el.volume = 0.28
     el.muted = this.muted
+    if (autoNext) {
+      el.addEventListener('ended', () => {
+        if (this.bgmTrack === 'mix') this.playMixNext()
+      })
+    }
     void el.play().catch(() => {})
     this.bgmEl = el
+    this.onTrackChange(label)
   }
 
   get currentBgm(): BgmTrack {

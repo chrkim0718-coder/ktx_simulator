@@ -196,6 +196,7 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     },
     onBgm: (track: BgmTrack) => {
       audio.init()
+      audio.onTrackChange = (label) => hud.toast(`BGM 재생: ${label}`, 2200)
       audio.setBgm(track)
     },
     onMute: () => audio.setMuted(!audio.isMuted),

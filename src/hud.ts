@@ -278,9 +278,15 @@ export class KtxHud {
 
     const bgms: [BgmTrack, string][] = [
       ['off', 'BGM OFF'],
+      ['mix', 'BGM 믹스'],
       ['citypop', '시티팝'],
-      ['sunset', '선셋 보사'],
-      ['rainy', '재즈'],
+      ['folk', '포크'],
+      ['piano', '피아노'],
+      ['lofi', '로파이'],
+      ['jazz', '재즈'],
+      ['sunset', '보사노바'],
+      ['orchestra', '오케스트라'],
+      ['synthwave', '신스웨이브'],
     ]
     let bgmIdx = 0
     this.root.querySelector('#btn-bgm')?.addEventListener('click', (e) => {

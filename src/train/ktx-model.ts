@@ -462,7 +462,7 @@ function makePowerCar(
   noseStripe.position.set(0, F + 0.42, -L / 2 + 4.2)
   extShell.add(noseStripe)
 
-  // Recessed dual LED headlight / taillight pods
+  // Recessed dual LED headlight / taillight pods + front coupler hatch seam + Korail emblem badge
   const lampColor = isFront ? 0xffffff : 0xff2b3d
   const lampMat = new T.MeshBasicMaterial({ color: lampColor })
   for (const side of [-1, 1]) {
@@ -475,12 +475,34 @@ function makePowerCar(
     lamp.rotation.y = side * -0.25
     extShell.add(lamp)
   }
+  // Front nose coupler hatch outline & Korail blue emblem nose crest
+  const couplerHatch = new T.Mesh(new T.BoxGeometry(0.66, 0.24, 0.08), darkMat)
+  couplerHatch.position.set(0, F + 0.30, -L / 2 + 0.52)
+  extShell.add(couplerHatch)
+  const emblem = new T.Mesh(new T.BoxGeometry(0.54, 0.14, 0.06), blueMat)
+  emblem.position.set(0, F + 0.86, -L / 2 + 1.95)
+  emblem.rotation.x = 0.42
+  extShell.add(emblem)
+
+  // Driver side cab access doors + brushed stainless vertical handrails
+  for (const side of [-1, 1]) {
+    const cabDoor = new T.Mesh(new T.BoxGeometry(0.04, 1.82, 0.78), steelMat)
+    cabDoor.position.set(side * (W / 2 + 0.006), F + 1.04, bodyZ - bodyLen / 2 + 0.9)
+    g.add(cabDoor)
+    const rail = new T.Mesh(new T.CylinderGeometry(0.015, 0.015, 0.72, 8), steelMat)
+    rail.position.set(side * (W / 2 + 0.04), F + 1.08, bodyZ - bodyLen / 2 + 1.38)
+    g.add(rail)
+  }
   g.add(extShell)
 
-  // Rooftop aerodynamic shroud + detailed single-arm pantograph + red porcelain insulators + HV busbar
+  // Rooftop aerodynamic shroud + HV busbar + detailed single-arm pantograph
   const shroud = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.24, bodyLen * 0.86), steelMat)
   shroud.position.set(0, H + 0.1, bodyZ)
   g.add(shroud)
+  const hvBus = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, bodyLen * 0.9, 8), new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.4 }))
+  hvBus.rotation.x = Math.PI / 2
+  hvBus.position.set(0.45, H + 0.26, bodyZ)
+  g.add(hvBus)
 
   const insMat = new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.32 })
   const pantoZ = L * 0.24
@@ -565,12 +587,25 @@ function makePassengerCoach(
     hull.receiveShadow = true
     g.add(hull)
 
-    // Continuous recessed smoked window band + Korail blue/navy livery stripes + plug-door seams
+    // Individual separated passenger windows with dark mullions + Korail blue/navy livery + plug-doors + side LED
+    const ledDestMat = new T.MeshBasicMaterial({ color: 0xfef08a })
     for (const side of [-1, 1]) {
       const sx = side * (W / 2 + 0.008)
       const band = new T.Mesh(new T.BoxGeometry(0.03, 0.88, L - 2.6), glassMat)
       band.position.set(sx, F + 1.44, 0)
       g.add(band)
+
+      // Crisp vertical window divider mullions separating individual KTX panoramic windows
+      for (let wz = -L / 2 + 2.2; wz <= L / 2 - 2.2; wz += 2.15) {
+        const mullion = new T.Mesh(new T.BoxGeometry(0.036, 0.88, 0.14), bodyMat)
+        mullion.position.set(sx, F + 1.44, wz)
+        g.add(mullion)
+      }
+
+      // Glowing amber side LED destination indicator next to boarding door
+      const sideLed = new T.Mesh(new T.BoxGeometry(0.04, 0.16, 0.64), ledDestMat)
+      sideLed.position.set(sx, F + 1.72, -L / 2 + 1.9)
+      g.add(sideLed)
 
       const stripe = new T.Mesh(new T.BoxGeometry(0.035, 0.52, L - 0.3), blueMat)
       stripe.position.set(sx, F + 0.40, 0)

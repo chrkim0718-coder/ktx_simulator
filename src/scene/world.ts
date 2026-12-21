@@ -73,6 +73,7 @@ export class KtxWorld {
     const p = SKY_PALETTES.day
     this.fog = new T.FogExp2(p.fog, 0.00044)
     this.scene.fog = this.fog
+    this.scene.add(this.sky.mesh)
 
     this.hemiLight = new T.HemisphereLight(p.ambientSky, p.ambientGround, p.ambientInt)
     this.sunLight = new T.DirectionalLight(p.sunColor, p.sunInt)
@@ -179,33 +180,52 @@ export class KtxWorld {
     suvGeo.rotateY(Math.PI / 2)
     suvGeo.translate(-0.94, 0, 0)
 
+    const plateMat = new T.MeshBasicMaterial({ color: 0xf8fafc })
+    const busDestMat = new T.MeshBasicMaterial({ color: 0xfde047 })
+    const cargoMat = new T.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.42, metalness: 0.35 })
+    const stripeRedMat = new T.MeshBasicMaterial({ color: 0xdc2626 })
     const tireGeo = new T.CylinderGeometry(0.34, 0.34, 0.24, 14)
     const rimGeo = new T.CylinderGeometry(0.21, 0.21, 0.25, 10)
 
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const car = new T.Group()
-      const isBus = i % 5 === 0
-      const isSuv = !isBus && i % 2 === 1
+      const isBus = i % 6 === 0
+      const isTruck = !isBus && i % 6 === 3
+      const isSuv = !isBus && !isTruck && i % 2 === 1
       const paintMat = new T.MeshPhysicalMaterial({
-        color: isBus ? 0x0284c7 : paintColors[i % paintColors.length],
-        roughness: 0.16,
-        metalness: 0.38,
-        clearcoat: 0.95,
+        color: isBus ? 0x0284c7 : isTruck ? 0xf8fafc : paintColors[i % paintColors.length],
+        roughness: 0.18,
+        metalness: 0.35,
+        clearcoat: 0.85,
       })
 
       if (isBus) {
-        // Sleek Korean Express Coach Bus (고속버스)
+        // Detailed Korean Express Coach Bus (고속버스: rooftop AC, luggage bays, mirrors, LED route board)
         const hull = new T.Mesh(new T.BoxGeometry(2.48, 2.85, 11.4), paintMat)
         hull.position.y = 1.78
         hull.castShadow = true
         car.add(hull)
+        const goldStripe = new T.Mesh(new T.BoxGeometry(2.51, 0.24, 11.2), new T.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 }))
+        goldStripe.position.y = 1.38
+        car.add(goldStripe)
         const band = new T.Mesh(new T.BoxGeometry(2.52, 1.15, 10.6), glassMat)
-        band.position.y = 2.22
+        band.position.y = 2.24
         car.add(band)
-        const hl = new T.Mesh(new T.BoxGeometry(2.1, 0.24, 0.08), headMat)
+        const acPod = new T.Mesh(new T.BoxGeometry(1.75, 0.34, 3.8), cargoMat)
+        acPod.position.set(0, 3.36, 0.4)
+        car.add(acPod)
+        const destLed = new T.Mesh(new T.BoxGeometry(1.3, 0.22, 0.06), busDestMat)
+        destLed.position.set(0, 2.95, -5.72)
+        car.add(destLed)
+        for (const sx of [-1.36, 1.36]) {
+          const mirror = new T.Mesh(new T.BoxGeometry(0.14, 0.36, 0.16), bumperMat)
+          mirror.position.set(sx, 2.25, -5.65)
+          car.add(mirror)
+        }
+        const hl = new T.Mesh(new T.BoxGeometry(2.1, 0.22, 0.08), headMat)
         hl.position.set(0, 0.92, -5.72)
         car.add(hl)
-        const tl = new T.Mesh(new T.BoxGeometry(2.1, 0.26, 0.08), tailMat)
+        const tl = new T.Mesh(new T.BoxGeometry(2.1, 0.24, 0.08), tailMat)
         tl.position.set(0, 1.05, 5.72)
         car.add(tl)
         for (const wz of [-3.6, 3.2]) {
@@ -214,6 +234,37 @@ export class KtxWorld {
             tire.rotation.z = Math.PI / 2
             tire.position.set(wx, 0.5, wz)
             car.add(tire)
+            const rim = new T.Mesh(new T.CylinderGeometry(0.28, 0.28, 0.29, 10), rimMat)
+            rim.rotation.z = Math.PI / 2
+            rim.position.set(wx, 0.5, wz)
+            car.add(rim)
+          }
+        }
+      } else if (isTruck) {
+        // Korean 5-ton Wing-Body Cargo Truck (윙바디 화물트럭)
+        const cab = new T.Mesh(new T.BoxGeometry(2.25, 2.15, 2.2), paintMat)
+        cab.position.set(0, 1.55, -3.4)
+        cab.castShadow = true
+        car.add(cab)
+        const cabWin = new T.Mesh(new T.BoxGeometry(2.28, 0.82, 1.5), glassMat)
+        cabWin.position.set(0, 2.02, -3.76)
+        car.add(cabWin)
+        const cargo = new T.Mesh(new T.BoxGeometry(2.42, 2.45, 6.4), cargoMat)
+        cargo.position.set(0, 2.08, 1.05)
+        cargo.castShadow = true
+        car.add(cargo)
+        const safetyBar = new T.Mesh(new T.BoxGeometry(2.35, 0.14, 0.08), stripeRedMat)
+        safetyBar.position.set(0, 0.96, 4.28)
+        car.add(safetyBar)
+        const hl = new T.Mesh(new T.BoxGeometry(1.9, 0.2, 0.08), headMat)
+        hl.position.set(0, 0.85, -4.52)
+        car.add(hl)
+        for (const wz of [-3.3, 1.6, 2.85]) {
+          for (const wx of [-1.12, 1.12]) {
+            const tire = new T.Mesh(new T.CylinderGeometry(0.46, 0.46, 0.28, 12), tireMat)
+            tire.rotation.z = Math.PI / 2
+            tire.position.set(wx, 0.46, wz)
+            car.add(tire)
           }
         }
       } else {
@@ -221,15 +272,33 @@ export class KtxWorld {
         body.castShadow = true
         car.add(body)
 
-        // Smoked cabin glass wrap
+        // Smoked cabin glass + B-pillar dividers
         const glass = new T.Mesh(new T.BoxGeometry(isSuv ? 1.82 : 1.7, isSuv ? 0.54 : 0.46, isSuv ? 2.55 : 2.1), glassMat)
         glass.position.set(0, isSuv ? 1.32 : 1.12, isSuv ? 0.32 : 0.18)
         car.add(glass)
 
-        // Front grille + dual LED headlights + red taillight bar
+        // Side-view mirrors + SUV roof rails
+        for (const sx of [isSuv ? -1.04 : -0.96, isSuv ? 1.04 : 0.96]) {
+          const mirror = new T.Mesh(new T.BoxGeometry(0.18, 0.12, 0.14), paintMat)
+          mirror.position.set(sx, isSuv ? 1.12 : 0.96, -0.55)
+          car.add(mirror)
+          if (isSuv) {
+            const rail = new T.Mesh(new T.BoxGeometry(0.06, 0.06, 2.2), rimMat)
+            rail.position.set(sx * 0.72, 1.70, 0.4)
+            car.add(rail)
+          }
+        }
+
+        // Front grille + Korean white license plates + dual LED headlights + red taillight bar
         const grille = new T.Mesh(new T.BoxGeometry(1.4, 0.28, 0.08), bumperMat)
         grille.position.set(0, 0.56, isSuv ? -2.42 : -2.32)
         car.add(grille)
+        const plateF = new T.Mesh(new T.BoxGeometry(0.48, 0.12, 0.04), plateMat)
+        plateF.position.set(0, 0.44, isSuv ? -2.44 : -2.34)
+        car.add(plateF)
+        const plateR = plateF.clone()
+        plateR.position.set(0, 0.52, isSuv ? 2.44 : 2.34)
+        car.add(plateR)
         for (const lx of [-0.62, 0.62]) {
           const hl = new T.Mesh(new T.BoxGeometry(0.36, 0.14, 0.08), headMat)
           hl.position.set(lx, 0.66, isSuv ? -2.43 : -2.33)
@@ -256,9 +325,9 @@ export class KtxWorld {
 
       const forward = i % 2 === 0
       const laneX = forward ? 18 + (i % 3) * 3.8 : 29 + (i % 2) * 3.8
-      const speedMs = forward ? 25 + (i % 4) * 2.5 : -(26 + (i % 3) * 2.5)
+      const speedMs = forward ? (isTruck ? 21 : 25 + (i % 4) * 2.5) : -(isTruck ? 22 : 26 + (i % 3) * 2.5)
       this.scene.add(car)
-      this.highwayCars.push({ mesh: car, d: this.sim.position + (i - 2) * 125, laneX, speedMs })
+      this.highwayCars.push({ mesh: car, d: this.sim.position + (i - 2) * 110, laneX, speedMs })
     }
   }
 
@@ -436,19 +505,27 @@ export class KtxWorld {
       c.mesh.rotation.set(0, cf.yaw + (c.speedMs < 0 ? Math.PI : 0), 0)
     }
 
-    // Smooth tunnel eye adaptation + rain mist density
+    // Smooth tunnel eye adaptation + weather-reactive sky/fog/storm lighting
     const targetOut = inTunnel ? 0 : 1
     this.eyeOutside += (targetOut - this.eyeOutside) * 0.14
-    this.sky.setTunnelMode(inTunnel, this.scene)
-    this.fog.color.copy(this.tunnelColor).lerp(this.skyFogColor, this.eyeOutside)
     const isHeavy = this.weather === 'storm' || this.weather === 'thunder'
+    const weatherFogTarget =
+      this.weather === 'snow'
+        ? new T.Color(0xcbd5e1)
+        : isHeavy
+          ? new T.Color(this.timePreset === 'night' ? 0x0a101b : 0x3a4350)
+          : isWet
+            ? new T.Color(this.timePreset === 'night' ? 0x0d1522 : 0x627080)
+            : this.skyFogColor
+    this.fog.color.copy(this.tunnelColor).lerp(weatherFogTarget, this.eyeOutside)
     const baseFog = isHeavy ? 0.0014 : isWet || this.weather === 'snow' ? 0.00095 : this.timePreset === 'night' ? 0.00085 : 0.00038
     this.fog.density = mix(0.0022, baseFog, this.eyeOutside)
-    const weatherDim = isHeavy ? 0.52 : isWet || this.weather === 'snow' ? 0.72 : 1.0
+    const weatherDim = isHeavy ? 0.45 : isWet || this.weather === 'snow' ? 0.68 : 1.0
     this.hemiLight.intensity = mix(0.32, p.ambientInt * weatherDim + this.precipitation.lightning * 1.4, this.eyeOutside)
-    this.sunLight.intensity = mix(0.06, p.sunInt * (isHeavy ? 0.25 : isWet ? 0.45 : 1.0), this.eyeOutside)
+    this.sunLight.intensity = mix(0.06, p.sunInt * (isHeavy ? 0.2 : isWet ? 0.42 : 1.0), this.eyeOutside)
 
     this.updateCamera(nowSec, speedKmh)
+    this.sky.update(nowSec, this.weather, this.precipitation.lightning, 1 - this.eyeOutside, this.camera.position)
 
     // Step full seoul-line2 GPU 3D precipitation + windshield/lightning overlay
     const activeCar = this.cameraMode === 'passenger' || this.cameraMode === 'window' ? this.train.cars[1] : this.train.cars[0]

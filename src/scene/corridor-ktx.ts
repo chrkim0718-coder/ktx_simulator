@@ -23,6 +23,7 @@ export interface CorridorMaterials {
   urbanGround: T.MeshStandardMaterial
   mountain: T.MeshStandardMaterial
   building: T.MeshStandardMaterial
+  buildingRoof: T.MeshStandardMaterial
   treeFoliage: T.MeshStandardMaterial
   kmPost: T.MeshBasicMaterial
   road: T.MeshStandardMaterial
@@ -154,10 +155,17 @@ export function createCorridorMaterials(): CorridorMaterials {
     roughness: 0.36,
   })
   const terrain = new T.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 })
-  const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, color: 0x9aa3ad, roughness: 0.92 })
+  const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, color: 0x525b66, roughness: 0.94 })
   // Organic vertex-colored mountain ridge material (replaces primitive cones!)
-  const mountain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: false })
-  const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.45, metalness: 0.18 })
+  const mountain = new T.MeshStandardMaterial({
+    vertexColors: true,
+    normalMap: concreteNor,
+    normalScale: new T.Vector2(0.35, 0.35),
+    roughness: 0.94,
+    flatShading: false,
+  })
+  const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.48, metalness: 0.18 })
+  const buildingRoof = new T.MeshStandardMaterial({ map: concreteDiff, color: 0x646e7a, roughness: 0.9 })
   // Real photographic alpha-blended tree foliage reused from seoul-line2
   const treeFoliage = new T.MeshStandardMaterial({
     map: treeTex,
@@ -172,7 +180,7 @@ export function createCorridorMaterials(): CorridorMaterials {
 
   const mats = [
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
-    viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
+    viaduct, truss, terrain, urbanGround, mountain, building, buildingRoof, treeFoliage, kmPost, road, water,
   ]
   const texs = [
     slabTex, terrainTex, roadTex, urbanGroundDiff, urbanGroundNor, concreteDiff, concreteNor, concreteRough,
@@ -181,7 +189,7 @@ export function createCorridorMaterials(): CorridorMaterials {
 
   return {
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
-    viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
+    viaduct, truss, terrain, urbanGround, mountain, building, buildingRoof, treeFoliage, kmPost, road, water,
     dispose: () => {
       mats.forEach((m) => m.dispose())
       texs.forEach((t) => t.dispose())
@@ -189,13 +197,14 @@ export function createCorridorMaterials(): CorridorMaterials {
   }
 }
 
-/** Smooth multi-octave world-space height function so mountain ridges flow seamlessly across chunks */
+/** Multi-octave ridged Korean mountain height function (seamless across chunks) */
 function ridgeHeight(wx: number, wz: number, lateralDist: number): number {
-  const blend = Math.max(0, Math.min(1, (lateralDist - 36) / 140))
-  const n1 = Math.sin(wx * 0.0045 + wz * 0.0038) * 34
-  const n2 = Math.cos(wx * 0.009 - wz * 0.011) * 18
-  const n3 = Math.sin(wx * 0.022 + wz * 0.019) * 7
-  return Math.max(0, (32 + n1 + n2 + n3) * blend * blend)
+  const blend = Math.max(0, Math.min(1, (lateralDist - 32) / 145))
+  const n1 = Math.sin(wx * 0.0042 + wz * 0.0036) * 42
+  const n2 = Math.cos(wx * 0.0088 - wz * 0.0105) * 22
+  const ridge = (1 - Math.abs(Math.sin(wx * 0.0065 - wz * 0.0052))) * 26
+  const detail = Math.sin(wx * 0.024 + wz * 0.021) * 8 + Math.cos(wx * 0.041 - wz * 0.037) * 3.5
+  return Math.max(0, (36 + n1 + n2 + ridge + detail) * blend * blend)
 }
 
 function buildOrganicMountainStrip(
@@ -206,16 +215,17 @@ function buildOrganicMountainStrip(
   frameZ: number,
   mat: T.MeshStandardMaterial
 ): T.Mesh {
-  const width = 420
-  const length = CHUNK_LEN + 16
-  const geo = new T.PlaneGeometry(width, length, 14, 6)
+  const width = 460
+  const length = CHUNK_LEN + 20
+  const geo = new T.PlaneGeometry(width, length, 24, 10)
   geo.rotateX(-Math.PI / 2)
 
   const pos = geo.attributes.position as T.BufferAttribute
   const colors = new Float32Array(pos.count * 3)
-  const cValley = new T.Color(0x3f6b3e)
-  const cMid = new T.Color(0x2f5a3a)
-  const cPeak = new T.Color(0x4f6d7a)
+  const cValley = new T.Color(0x466d3e)
+  const cForest = new T.Color(0x284d32)
+  const cRock = new T.Color(0x4e5c55)
+  const cPeak = new T.Color(0x526b7c)
   const tmp = new T.Color()
 
   for (let i = 0; i < pos.count; i++) {
@@ -225,10 +235,10 @@ function buildOrganicMountainStrip(
     const h = ridgeHeight(frameX + lx, frameZ + lz + chunkStartD * 0.02, lateralDist)
     pos.setY(i, h)
 
-    // Elevation-based organic vertex color (sunlit green valley -> deep forest -> misty crest)
-    const t = Math.min(1, h / 65)
-    if (t < 0.5) tmp.copy(cValley).lerp(cMid, t * 2)
-    else tmp.copy(cMid).lerp(cPeak, (t - 0.5) * 2)
+    const t = Math.min(1, h / 95)
+    if (t < 0.35) tmp.copy(cValley).lerp(cForest, t / 0.35)
+    else if (t < 0.72) tmp.copy(cForest).lerp(cRock, (t - 0.35) / 0.37)
+    else tmp.copy(cRock).lerp(cPeak, (t - 0.72) / 0.28)
     colors[i * 3] = tmp.r
     colors[i * 3 + 1] = tmp.g
     colors[i * 3 + 2] = tmp.b
@@ -297,6 +307,8 @@ export function buildCorridorChunk(
   const mastPoleGeo = new T.BoxGeometry(0.24, 7.2, 0.24)
   const mastArmGeo = new T.BoxGeometry(11.0, 0.16, 0.16)
   const cantileverGeo = new T.BoxGeometry(1.6, 0.08, 0.08)
+  const highwaySegGeo = new T.PlaneGeometry(20, SUB_LEN + 2.2)
+  const bldgMats = [mats.building, mats.building, mats.buildingRoof, mats.buildingRoof, mats.building, mats.building]
 
   const euler = new T.Euler(0, 0, 0, 'YXZ')
 
@@ -433,6 +445,16 @@ export function buildCorridorChunk(
       }
     }
 
+    // Continuous smoothly curved 4-lane asphalt Gyeongbu Expressway per 24m subsegment (zero jagged steps!)
+    if (env !== 'tunnel' && env !== 'bridge') {
+      const roadY = env === 'viaduct' ? -12.92 : -0.47
+      const hwy = new T.Mesh(highwaySegGeo, mats.road)
+      hwy.rotation.x = -Math.PI / 2
+      hwy.position.set(25.2, roadY, 0)
+      hwy.receiveShadow = true
+      seg.add(hwy)
+    }
+
     // 5) Organic terrain, real photographic trees (riverside-trees.webp), and Seoul urban skyline
     if (env !== 'tunnel' && s === 2) {
       const groundY = env === 'viaduct' || env === 'bridge' ? -13 : -0.55
@@ -449,26 +471,17 @@ export function buildCorridorChunk(
       ground.receiveShadow = true
       seg.add(ground)
 
-      // 4-lane asphalt Gyeongbu Expressway right underneath the moving highway traffic (x = 15..35m)
-      if (env !== 'bridge') {
-        const highway = new T.Mesh(new T.PlaneGeometry(20, CHUNK_LEN + 14), mats.road)
-        highway.rotation.x = -Math.PI / 2
-        highway.position.set(25.2, groundY + 0.08, 0)
-        highway.receiveShadow = true
-        seg.add(highway)
-      }
-
       if (isUrban) {
-        // Dense Seoul/city skyline + urban street trees + distant mountain backdrop behind the city!
+        // Dense Seoul/city skyline with proper concrete rooftops + street trees + distant mountain backdrop
         for (const side of [-1, 1] as const) {
-          for (let b = 0; b < 3; b++) {
+          for (let b = 0; b < 5; b++) {
             const hSeed = Math.abs(Math.sin((chunkIndex * 7 + b * 19 + side * 3) * 12.34))
-            const bh = 24 + hSeed * 54
-            const bw = 15 + ((hSeed * 18) % 16)
-            const bd = 16 + ((hSeed * 22) % 20)
-            const bx = side * (42 + b * 28 + hSeed * 18) - (side < 0 ? TRACK_SEP : 0)
-            const bz = (b - 1) * 34 + (hSeed - 0.5) * 14
-            const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mats.building)
+            const bh = 22 + hSeed * 56
+            const bw = 16 + ((hSeed * 18) % 16)
+            const bd = 18 + ((hSeed * 22) % 20)
+            const bx = side * (44 + b * 26 + hSeed * 16) - (side < 0 ? TRACK_SEP : 0)
+            const bz = ((b % 3) - 1) * 38 + (hSeed - 0.5) * 14
+            const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), bldgMats)
             tower.position.set(bx, groundY + bh / 2, bz)
             tower.castShadow = true
             tower.receiveShadow = true
@@ -497,24 +510,39 @@ export function buildCorridorChunk(
             const hSeed = Math.abs(Math.sin((chunkIndex * 9 + side * 5) * 11.7))
             const bh = 14 + hSeed * 22
             const bx = side * (56 + hSeed * 45) - (side < 0 ? TRACK_SEP : 0)
-            const apt = new T.Mesh(new T.BoxGeometry(18, bh, 22), mats.building)
+            const apt = new T.Mesh(new T.BoxGeometry(18, bh, 22), bldgMats)
             apt.position.set(bx, groundY + bh / 2, (hSeed - 0.5) * 40)
             seg.add(apt)
           }
-          for (let t = 0; t < 5; t++) {
+          // Dense multi-scale forest groves climbing up the foothills & along the embankments
+          for (let t = 0; t < 11; t++) {
             const tSeed = Math.abs(Math.sin((chunkIndex * 13 + t * 29 + side * 5) * 9.17))
-            const tz = (t - 2) * 23 + (tSeed - 0.5) * 8
-            const tx = side * (14 + tSeed * 26) - (side < 0 ? TRACK_SEP : 0)
-            const th = 7.5 + tSeed * 5.5
+            const tz = ((t / 11) - 0.5) * CHUNK_LEN + (tSeed - 0.5) * 10
+            const lat = t < 5 ? 14 + tSeed * 22 : 42 + tSeed * 72
+            const tx = side * lat - (side < 0 ? TRACK_SEP : 0)
+            const slopeY = t < 5 ? 0 : ridgeHeight(f.x + tx, f.z + tz + startD * 0.02, lat) * 0.85
+            const th = 7.2 + tSeed * 8.2
             const tw = th * 0.95
             const card1 = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
-            card1.position.set(tx, groundY + th * 0.46, tz)
+            card1.position.set(tx, groundY + slopeY + th * 0.44, tz)
             card1.rotation.y = tSeed * Math.PI
             seg.add(card1)
             const card2 = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
-            card2.position.set(tx, groundY + th * 0.46, tz)
+            card2.position.set(tx, groundY + slopeY + th * 0.44, tz)
             card2.rotation.y = tSeed * Math.PI + Math.PI / 2
             seg.add(card2)
+          }
+
+          // Authentic Korean countryside vinyl greenhouses (비닐하우스) scattered in valley flats
+          if (side === -1 && chunkIndex % 3 === 0) {
+            const ghMat = new T.MeshPhysicalMaterial({ color: 0xe2e8f0, roughness: 0.3, transparent: true, opacity: 0.72 })
+            for (let gIdx = 0; gIdx < 2; gIdx++) {
+              const gh = new T.Mesh(new T.CylinderGeometry(2.6, 2.6, 22, 10, 1, false, 0, Math.PI), ghMat)
+              gh.rotation.z = Math.PI / 2
+              gh.rotation.y = Math.PI / 2
+              gh.position.set(-TRACK_SEP - 24 - gIdx * 7.5, groundY, (gIdx - 0.5) * 18)
+              seg.add(gh)
+            }
           }
           const ridge = buildOrganicMountainStrip(side, startD, groundY, f.x, f.z, mats.mountain)
           seg.add(ridge)
