@@ -6,7 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import type { Course } from '../course.ts'
 import type { Simulation } from '../simulation.ts'
 import { clamp, mix } from '../lines.ts'
-import { createKtxTrain, type KtxTrainModel } from '../train/ktx-model.ts'
+import { createKtxTrain, createOpposingKtxTrain, type KtxTrainModel, type OpposingKtxModel } from '../train/ktx-model.ts'
 import { buildCorridorChunk, CHUNK_LEN, createCorridorMaterials, type CorridorMaterials } from './corridor-ktx.ts'
 import { buildKtxStation } from './station-ktx.ts'
 import { buildSeoulLandmarks } from './landmarks-seoul.ts'
@@ -48,7 +48,7 @@ export class KtxWorld {
   private readonly fog: T.FogExp2
   private readonly skyFogColor = new T.Color()
   private readonly tunnelColor = new T.Color(0x070d16)
-  private readonly opposingTrain: T.Group
+  private readonly opposingTrain: OpposingKtxModel
   private readonly highwayCars: { mesh: T.Group; d: number; laneX: number; speedMs: number }[] = []
   private readonly precipitation = new PrecipitationOverlay()
   private lastRenderMs = performance.now()
@@ -105,8 +105,8 @@ export class KtxWorld {
     this.train = createKtxTrain(this.course.train)
     this.scene.add(this.train.root)
 
-    this.opposingTrain = this.buildOpposingTrain()
-    this.scene.add(this.opposingTrain)
+    this.opposingTrain = createOpposingKtxTrain(this.course.train)
+    this.scene.add(this.opposingTrain.root)
 
     // Parallel Gyeongbu Expressway moving car traffic (inspired by kuris/fableflight/src/cars.rs)
     this.initHighwayTraffic()
@@ -127,29 +127,6 @@ export class KtxWorld {
     this.setCameraMode('cab')
     this.resize()
     this.updateChunks(sim.position)
-  }
-
-  private buildOpposingTrain(): T.Group {
-    const g = new T.Group()
-    const body = new T.MeshStandardMaterial({ color: 0xeef3f8, roughness: 0.2, metalness: 0.2 })
-    const blue = new T.MeshStandardMaterial({ color: 0x0052a4, roughness: 0.25 })
-    const win = new T.MeshStandardMaterial({ color: 0x162942, roughness: 0.12, metalness: 0.4 })
-    const lamp = new T.MeshBasicMaterial({ color: 0xffffff })
-
-    const hull = new T.Mesh(new T.BoxGeometry(2.95, 2.35, 196), body)
-    hull.position.set(-4.8, 2.42, 0)
-    hull.castShadow = true
-    g.add(hull)
-    const stripe = new T.Mesh(new T.BoxGeometry(3.0, 0.5, 196), blue)
-    stripe.position.set(-4.8, 1.62, 0)
-    g.add(stripe)
-    const band = new T.Mesh(new T.BoxGeometry(2.98, 0.8, 180), win)
-    band.position.set(-4.8, 2.68, 0)
-    g.add(band)
-    const head = new T.Mesh(new T.BoxGeometry(2.2, 0.26, 0.4), lamp)
-    head.position.set(-4.8, 1.65, 98.1)
-    g.add(head)
-    return g
   }
 
   private initHighwayTraffic() {
@@ -432,15 +409,12 @@ export class KtxWorld {
       leadPos.z + p.sunDir[2] * 140
     )
 
-    // Opposing KTX streaking past
-    this.opposingD -= 1.35
+    // Opposing full-detail 10-car KTX-Sancheon streaking past on the adjacent track (-4.8 m)
+    this.opposingD -= Math.max(0.8, (this.course.limitAt(this.opposingD) / 3.6) * frameDt)
     if (this.opposingD < pos - 1400 || this.opposingD > pos + 4500) {
-      this.opposingD = pos + 3200
+      this.opposingD = pos + 2600
     }
-    const opF = this.course.frame(this.opposingD)
-    this.opposingTrain.position.set(opF.x, opF.y, opF.z)
-    this.opposingTrain.rotation.order = 'YXZ'
-    this.opposingTrain.rotation.set(opF.pitch, opF.yaw, 0)
+    this.opposingTrain.update(this.course, this.opposingD, -4.8)
 
     // Update parallel highway cars (visible outside tunnels so KTX overtakes highway traffic at 300 km/h!)
     for (const c of this.highwayCars) {
@@ -637,6 +611,7 @@ export class KtxWorld {
     this.sky.dispose()
     this.mats.dispose()
     this.train.dispose()
+    this.opposingTrain.dispose()
     this.precipitation.dispose()
     this.composer.dispose()
     this.renderer.dispose()

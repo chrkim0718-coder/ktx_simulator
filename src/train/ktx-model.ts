@@ -360,7 +360,7 @@ function addDetailedBogie(parent: T.Group, z: number, darkMat: T.Material, wheel
 function makePowerCar(
   spec: KtxTrainSpec,
   isFront: boolean,
-  displays: LiveCabDisplays,
+  displays: LiveCabDisplays | null,
   liveryTex: T.CanvasTexture
 ): {
   group: T.Group
@@ -510,12 +510,14 @@ function makePowerCar(
   let wipers: T.Object3D[] = []
 
   if (isFront) {
-    const cab = buildKtxCabInterior(spec, displays.leftTex, displays.centerTex, displays.rightTex)
-    powerHandle = cab.powerHandle
-    brakeHandle = cab.brakeHandle
-    cabInterior = cab.group
-    wipers = cab.wipers
-    g.add(cabInterior)
+    if (displays) {
+      const cab = buildKtxCabInterior(spec, displays.leftTex, displays.centerTex, displays.rightTex)
+      powerHandle = cab.powerHandle
+      brakeHandle = cab.brakeHandle
+      cabInterior = cab.group
+      wipers = cab.wipers
+      g.add(cabInterior)
+    }
     return { group: g, powerHandle, brakeHandle, cabInterior, extShell, wipers }
   }
 
@@ -617,6 +619,66 @@ function makePassengerCoach(
 
   addDetailedBogie(g, L / 2, darkMat, wheelMat, steelMat)
   return g
+}
+
+/**
+ * Full 10-car sculpted KTX-Sancheon exterior for opposing traffic streaking past on the adjacent track (-4.8m).
+ * Shares identical lofted noses, Korail livery, headlights/taillights, plug doors, pantographs & bogies!
+ */
+export interface OpposingKtxModel {
+  root: T.Group
+  update: (course: Course, position: number, lateralOffset: number) => void
+  dispose: () => void
+}
+
+export function createOpposingKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): OpposingKtxModel {
+  const root = new T.Group()
+  const specs = carCenterOffsets(spec)
+  const cars: T.Group[] = []
+  const bulkheadTex = makeBulkheadDisplayTexture()
+  const liveryTex = makeLiverySideTexture('110000')
+
+  for (const c of specs) {
+    if (c.isPower) {
+      const built = makePowerCar(spec, c.index === 0, null, liveryTex)
+      cars.push(built.group)
+      root.add(built.group)
+    } else {
+      const coach = makePassengerCoach(spec, c.index, false, bulkheadTex, liveryTex)
+      cars.push(coach)
+      root.add(coach)
+    }
+  }
+
+  const euler = new T.Euler(0, 0, 0, 'YXZ')
+  const update = (course: Course, position: number, lateralOffset: number) => {
+    for (let i = 0; i < specs.length; i++) {
+      const c = specs[i]
+      // Opposing train travels in decreasing d, so car[0] (front power car) leads at smaller d!
+      const d = position - c.offset
+      const f = course.frame(d)
+      const rightX = -f.dz
+      const rightZ = f.dx
+      const car = cars[i]
+      car.position.set(f.x + rightX * lateralOffset, f.y, f.z + rightZ * lateralOffset)
+      euler.set(-f.pitch, f.yaw + Math.PI, -f.cant)
+      car.quaternion.setFromEuler(euler)
+    }
+  }
+
+  const dispose = () => {
+    bulkheadTex.dispose()
+    liveryTex.dispose()
+    root.traverse((obj) => {
+      if (obj instanceof T.Mesh) {
+        obj.geometry.dispose()
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
+        else obj.material.dispose()
+      }
+    })
+  }
+
+  return { root, update, dispose }
 }
 
 export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel {
