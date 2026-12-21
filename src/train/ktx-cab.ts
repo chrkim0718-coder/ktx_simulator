@@ -29,15 +29,16 @@ export function buildKtxCabInterior(
   const frontZ = -L / 2
 
   const cowlMat = new T.MeshStandardMaterial({
-    color: 0x4b535e,
-    roughness: 0.62,
-    metalness: 0.32,
+    color: 0x222730,
+    roughness: 0.72,
+    metalness: 0.22,
   })
   const deskSilverMat = new T.MeshStandardMaterial({
-    color: 0x8f98a3,
-    roughness: 0.58,
-    metalness: 0.25,
+    color: 0x2d333d,
+    roughness: 0.68,
+    metalness: 0.22,
   })
+  const cabCeilingMat = new T.MeshStandardMaterial({ color: 0xcbd2da, roughness: 0.55, metalness: 0.12 })
   const bayMat = new T.MeshStandardMaterial({ color: 0x0b0f16, roughness: 0.65, metalness: 0.25 })
   const chromeMat = new T.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.92 })
   const steelPlateMat = new T.MeshStandardMaterial({ color: 0xbfc8d2, roughness: 0.28, metalness: 0.82 })
@@ -254,25 +255,33 @@ export function buildKtxCabInterior(
     g.add(sideSill)
   }
 
-  // Iconic Translucent Cobalt-Blue Overhead Acrylic Sun Visor (just like reference photo!)
-  const blueVisorMat = new T.MeshPhysicalMaterial({
-    color: 0x1d4ed8,
-    roughness: 0.08,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.56,
-    clearcoat: 1.0,
-    side: T.DoubleSide,
-  })
-  const blueVisor = new T.Mesh(new T.BoxGeometry(1.56, 0.34, 0.016), blueVisorMat)
-  blueVisor.position.set(0, F + 2.16, bayZ + 0.44)
-  blueVisor.rotation.x = 0.62
-  g.add(blueVisor)
+  // Authentic KTX-Sancheon Overhead Pull-Down Roller Sunshade + Light-Grey Ceiling + Twin Cylindrical Reading Spotlights!
+  const rollerHousing = new T.Mesh(new T.BoxGeometry(1.62, 0.08, 0.10), cabCeilingMat)
+  rollerHousing.position.set(0, F + 2.26, bayZ + 0.38)
+  g.add(rollerHousing)
+  const sunshadeMat = new T.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.85, side: T.DoubleSide })
+  const rollerShade = new T.Mesh(new T.BoxGeometry(1.52, 0.14, 0.014), sunshadeMat)
+  rollerShade.position.set(0, F + 2.18, bayZ + 0.36)
+  rollerShade.rotation.x = 0.52
+  g.add(rollerShade)
 
-  // Upper cockpit ceiling header behind visor
-  const header = new T.Mesh(new T.BoxGeometry(2.4, 0.16, 0.55), darkTrimMat)
-  header.position.set(0, F + 2.34, bayZ + 0.68)
+  // Light-grey curved upper cockpit ceiling header + twin cylindrical overhead reading spotlights (matching MBC KTX cab photo!)
+  const header = new T.Mesh(new T.BoxGeometry(2.45, 0.18, 0.62), cabCeilingMat)
+  header.position.set(0, F + 2.36, bayZ + 0.68)
   g.add(header)
+  for (const sx of [-0.14, 0.14]) {
+    const lampCan = new T.Mesh(new T.CylinderGeometry(0.048, 0.048, 0.11, 14), cabCeilingMat)
+    lampCan.position.set(sx, F + 2.24, bayZ + 0.56)
+    lampCan.rotation.set(0.35, 0, sx * -1.2)
+    g.add(lampCan)
+  }
+
+  // Illuminated Driver Timetable Clipboard (운전시각표) resting on center desk
+  const clipMat = new T.MeshBasicMaterial({ color: 0xe8eef5 })
+  const clipboard = new T.Mesh(new T.BoxGeometry(0.32, 0.014, 0.24), clipMat)
+  clipboard.position.set(0.08, F + 0.91, bayZ + 0.48)
+  clipboard.rotation.x = 0.08
+  g.add(clipboard)
 
   // 6) Sleek High-Speed Pantograph Windshield Wiper (angled across right-center windshield like photo!)
   const wipers: T.Object3D[] = []

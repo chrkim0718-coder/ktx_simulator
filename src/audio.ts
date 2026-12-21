@@ -2,13 +2,15 @@ import { clamp } from './lines.ts'
 import type { EventName, Simulation } from './simulation.ts'
 
 /**
- * Zero-asset procedural Web Audio engine tailored for KTX-Sancheon (300 km/h HSR):
- * - Speed-proportional aerodynamic wind rush (boosted & low-passed in tunnels)
- * - IGBT traction motor harmonic whine
- * - Tunnel entry pressure wave ("boom")
- * - TVM-430 overspeed warning chime & Korail-style station approach melody
+ * Real recorded train field audio engine + KTX-Sancheon HSR acoustics:
+ * - Decodes real studio-recorded train atlas (`/audio/field.mp3` + `/audio/regions.json`):
+ *   rail rolling, high-speed corridor/tunnel roar, aerodynamic draft, HVAC/platform ambience,
+ *   distance-synced rail joint clacks ("덜컹-덜컹"), real air-brake hiss & door chimes/slides
+ * - Soft background BGM (volume 0.10) so authentic train acoustics remain front and center
  */
 export type BgmTrack = 'off' | 'mix' | 'citypop' | 'folk' | 'piano' | 'lofi' | 'jazz' | 'sunset' | 'orchestra' | 'synthwave'
+
+const BGM_VOLUME = 0.10
 
 const BGM_PLAYLIST: { id: Exclude<BgmTrack, 'off' | 'mix'>; label: string; url: string }[] = [
   { id: 'citypop', label: '시티팝 드라이브', url: '/audio/bgm_citypop_drive.mp3' },
@@ -21,13 +23,35 @@ const BGM_PLAYLIST: { id: Exclude<BgmTrack, 'off' | 'mix'>; label: string; url: 
   { id: 'synthwave', label: '신스웨이브', url: '/audio/bgm_synthwave_night.mp3' },
 ]
 
+interface RegionsAtlas {
+  rate: number
+  regions: Record<string, [number, number]>
+}
+
+interface LoopLayer {
+  src: AudioBufferSourceNode
+  gain: GainNode
+}
+
 export class KtxAudio {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
-  private windGain: GainNode | null = null
-  private windFilter: BiquadFilterNode | null = null
   private motorOsc: OscillatorNode | null = null
   private motorGain: GainNode | null = null
+
+  // Real recorded train audio layers from field.mp3
+  private fieldBuf: AudioBuffer | null = null
+  private regions: RegionsAtlas | null = null
+  private railLayer: LoopLayer | null = null
+  private rollLayer: LoopLayer | null = null
+  private roarLayer: LoopLayer | null = null
+  private draftLayer: LoopLayer | null = null
+  private ventLayer: LoopLayer | null = null
+  private platformLayer: LoopLayer | null = null
+  private roarFilter: BiquadFilterNode | null = null
+  private lastSeamPos = 0
+  private seamToggle = 0
+
   private bgmEl: HTMLAudioElement | null = null
   private bgmTrack: BgmTrack = 'off'
   private mixIndex = 0
@@ -51,44 +75,14 @@ export class KtxAudio {
     const ctx = new AudioCtx()
     this.ctx = ctx
     const master = ctx.createGain()
-    master.gain.value = this.muted ? 0 : 0.42
+    master.gain.value = this.muted ? 0 : 0.68
     master.connect(ctx.destination)
     this.master = master
 
-    // 1) Aerodynamic wind & rail rolling noise
-    const bufLen = ctx.sampleRate * 2
-    const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate)
-    const data = noiseBuf.getChannelData(0)
-    let b0 = 0
-    for (let i = 0; i < bufLen; i++) {
-      const white = Math.random() * 2 - 1
-      b0 = 0.96 * b0 + white * 0.04
-      data[i] = b0 * 3.5 + white * 0.15
-    }
-    const noise = ctx.createBufferSource()
-    noise.buffer = noiseBuf
-    noise.loop = true
-
-    const windFilter = ctx.createBiquadFilter()
-    windFilter.type = 'bandpass'
-    windFilter.frequency.value = 180
-    windFilter.Q.value = 0.7
-
-    const windGain = ctx.createGain()
-    windGain.gain.value = 0.001
-
-    noise.connect(windFilter)
-    windFilter.connect(windGain)
-    windGain.connect(master)
-    noise.start()
-
-    this.windFilter = windFilter
-    this.windGain = windGain
-
-    // 2) IGBT traction motor harmonic oscillator
+    // Subtle IGBT traction motor harmonic whine (KTX-Sancheon VVVF inverter)
     const motorOsc = ctx.createOscillator()
     motorOsc.type = 'triangle'
-    motorOsc.frequency.value = 90
+    motorOsc.frequency.value = 95
     const motorGain = ctx.createGain()
     motorGain.gain.value = 0.0001
     motorOsc.connect(motorGain)
@@ -98,12 +92,80 @@ export class KtxAudio {
     this.motorOsc = motorOsc
     this.motorGain = motorGain
     this.started = true
+
+    void this.loadRealTrainFieldAudio(ctx, master)
+  }
+
+  private async loadRealTrainFieldAudio(ctx: AudioContext, master: GainNode) {
+    try {
+      const [regRes, mp3Res] = await Promise.all([fetch('/audio/regions.json'), fetch('/audio/field.mp3')])
+      if (!regRes.ok || !mp3Res.ok) return
+      const atlas = (await regRes.json()) as RegionsAtlas
+      const arr = await mp3Res.arrayBuffer()
+      const decoded = await ctx.decodeAudioData(arr)
+      if (!this.ctx || !this.started) return
+      this.regions = atlas
+      this.fieldBuf = decoded
+
+      const makeLoop = (name: string, dest: AudioNode = master): LoopLayer | null => {
+        const span = atlas.regions[name]
+        if (!span) return null
+        const [startSample, lenSample] = span
+        const startSec = startSample / atlas.rate
+        const endSec = (startSample + lenSample) / atlas.rate
+        const src = ctx.createBufferSource()
+        src.buffer = decoded
+        src.loop = true
+        src.loopStart = startSec + 0.04
+        src.loopEnd = Math.max(startSec + 0.2, endSec - 0.04)
+        const gain = ctx.createGain()
+        gain.gain.value = 0.0001
+        src.connect(gain)
+        gain.connect(dest)
+        src.start(0, src.loopStart)
+        return { src, gain }
+      }
+
+      // Filter for tunnel/open-air roar shaping
+      const roarFilter = ctx.createBiquadFilter()
+      roarFilter.type = 'lowpass'
+      roarFilter.frequency.value = 1800
+      roarFilter.connect(master)
+      this.roarFilter = roarFilter
+
+      this.railLayer = makeLoop('rail', master)
+      this.rollLayer = makeLoop('roll', master)
+      this.roarLayer = makeLoop('roar', roarFilter)
+      this.draftLayer = makeLoop('draft', roarFilter)
+      this.ventLayer = makeLoop('vent', master)
+      this.platformLayer = makeLoop('platform', master)
+    } catch {
+      // Non-fatal: fallback gracefully if audio decode is blocked
+    }
+  }
+
+  private playOneShot(name: string, vol = 0.45, rate = 1.0) {
+    if (!this.ctx || !this.master || !this.fieldBuf || !this.regions) return
+    const span = this.regions.regions[name]
+    if (!span) return
+    const [startSample, lenSample] = span
+    const startSec = startSample / this.regions.rate
+    const durSec = lenSample / this.regions.rate
+
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.fieldBuf
+    src.playbackRate.value = rate
+    const g = this.ctx.createGain()
+    g.gain.value = vol
+    src.connect(g)
+    g.connect(this.master)
+    src.start(0, startSec, durSec)
   }
 
   setMuted(muted: boolean) {
     this.muted = muted
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.42, this.ctx.currentTime, 0.05)
+      this.master.gain.setTargetAtTime(muted ? 0 : 0.68, this.ctx.currentTime, 0.05)
     }
     if (this.bgmEl) this.bgmEl.muted = muted
   }
@@ -137,7 +199,7 @@ export class KtxAudio {
     }
     const el = new Audio(url)
     el.loop = !autoNext
-    el.volume = 0.28
+    el.volume = BGM_VOLUME
     el.muted = this.muted
     if (autoNext) {
       el.addEventListener('ended', () => {
@@ -154,44 +216,84 @@ export class KtxAudio {
   }
 
   update(sim: Simulation) {
-    if (!this.started || !this.ctx || !this.windGain || !this.windFilter || !this.motorOsc || !this.motorGain) return
+    if (!this.started || !this.ctx || !this.motorOsc || !this.motorGain) return
     const now = this.ctx.currentTime
-    const vFrac = clamp(sim.velocityKmh / 300, 0, 1.1)
+    const vKmh = sim.velocityKmh
+    const vFrac = clamp(vKmh / 300, 0, 1.15)
+    const moving = vKmh > 1.2
     const inTunnel = sim.course.isTunnel(sim.position)
 
-    // Wind & rail roar scales strongly at high speed
-    const targetWindGain = vFrac * vFrac * (inTunnel ? 0.58 : 0.34) + vFrac * 0.05
-    const targetWindFreq = inTunnel ? 130 + vFrac * 320 : 180 + vFrac * 780
-    this.windGain.gain.setTargetAtTime(targetWindGain, now, 0.08)
-    this.windFilter.frequency.setTargetAtTime(targetWindFreq, now, 0.08)
+    // 1) Real recorded wheel-on-rail & bogie rolling layers
+    if (this.railLayer) {
+      const targetRail = moving ? clamp(0.14 + vFrac * 0.58, 0, 0.72) : 0.0001
+      this.railLayer.gain.gain.setTargetAtTime(targetRail, now, 0.1)
+      this.railLayer.src.playbackRate.setTargetAtTime(0.76 + vFrac * 0.85, now, 0.12)
+    }
+    if (this.rollLayer) {
+      const targetRoll = moving ? clamp(0.18 + vFrac * 0.42, 0, 0.58) : 0.0001
+      this.rollLayer.gain.gain.setTargetAtTime(targetRoll, now, 0.1)
+      this.rollLayer.src.playbackRate.setTargetAtTime(0.82 + vFrac * 0.72, now, 0.12)
+    }
 
-    // Traction motor whine during power/regenerative braking
+    // 2) Real high-speed corridor & NATM tunnel aerodynamic roar
+    if (this.roarLayer && this.draftLayer && this.roarFilter) {
+      const roarAmt = vFrac * vFrac * (inTunnel ? 0.88 : 0.48)
+      const draftAmt = Math.pow(vFrac, 1.6) * (inTunnel ? 0.65 : 0.42)
+      this.roarLayer.gain.gain.setTargetAtTime(Math.max(0.0001, roarAmt), now, 0.12)
+      this.draftLayer.gain.gain.setTargetAtTime(Math.max(0.0001, draftAmt), now, 0.12)
+      this.roarLayer.src.playbackRate.setTargetAtTime(0.85 + vFrac * 0.52, now, 0.14)
+      this.roarFilter.frequency.setTargetAtTime(inTunnel ? 620 + vFrac * 680 : 1400 + vFrac * 2200, now, 0.12)
+    }
+
+    // 3) Real cabin HVAC hum & station platform ambient when doors are open
+    if (this.ventLayer) {
+      this.ventLayer.gain.gain.setTargetAtTime(0.16, now, 0.2)
+    }
+    if (this.platformLayer) {
+      const atPlatform = sim.doors > 0.2 && vKmh < 3
+      this.platformLayer.gain.gain.setTargetAtTime(atPlatform ? 0.34 : 0.0001, now, 0.25)
+    }
+
+    // 4) Distance-synced real rail joint clacks ("덜컹-덜컹") every ~28m (stronger on conventional Seoul line <120 km/h)
+    if (moving && Math.abs(sim.position - this.lastSeamPos) >= 28) {
+      this.lastSeamPos = sim.position
+      const seamVol = (vKmh < 130 ? 0.32 : 0.18) * clamp(vKmh / 45, 0.25, 1.0)
+      const seamName = this.seamToggle % 3 === 0 ? 'seam1' : this.seamToggle % 3 === 1 ? 'seam2' : 'seam3'
+      this.seamToggle++
+      this.playOneShot(seamName, seamVol, 0.92 + vFrac * 0.38)
+    }
+
+    // 5) Subtle KTX-Sancheon IGBT traction motor whine during power/regenerative braking
     const effort = sim.notch !== 0 && sim.speed > 0.3 ? Math.abs(sim.notch) / 6 : 0
-    const motorFreq = 85 + sim.velocityKmh * 2.4
+    const motorFreq = 90 + vKmh * 2.2
     this.motorOsc.frequency.setTargetAtTime(motorFreq, now, 0.06)
-    this.motorGain.gain.setTargetAtTime(effort * 0.055 * (1 - 0.5 * vFrac), now, 0.08)
+    this.motorGain.gain.setTargetAtTime(effort * 0.032 * (1 - 0.55 * vFrac), now, 0.08)
 
-    // Periodic TVM-430 overspeed warning beep
+    // 6) Periodic TVM-430 overspeed warning beep
     if (sim.atc.overspeedWarn && now - this.lastWarnAt > 0.85) {
       this.lastWarnAt = now
-      this.beep(1240, 0.09, 0.16)
+      this.beep(1240, 0.09, 0.14)
     }
   }
 
   handleEvent(name: EventName) {
     if (!this.started || !this.ctx || !this.master) return
     if (name === 'tunnel_enter') {
-      // Low-frequency aerodynamic pressure boom
       this.boom()
+      this.playOneShot('thump', 0.55, 0.72)
     } else if (name === 'depart') {
+      this.playOneShot('shut', 0.42, 1.0)
+      this.playOneShot('release', 0.38, 1.0)
       this.chime([523.25, 659.25, 783.99])
     } else if (name === 'approach') {
-      // Korail-inspired gentle 4-note arrival chime
       this.chime([659.25, 587.33, 523.25, 783.99])
     } else if (name === 'arrival') {
+      this.playOneShot('valve', 0.36, 1.0)
+      this.playOneShot('open', 0.42, 1.0)
       this.chime([523.25, 659.25, 1046.5])
     } else if (name === 'brake') {
-      this.beep(880, 0.18, 0.22)
+      this.playOneShot('friction', 0.32, 1.0)
+      this.beep(880, 0.18, 0.18)
     }
   }
 
@@ -218,7 +320,7 @@ export class KtxAudio {
     osc.type = 'sine'
     osc.frequency.setValueAtTime(88, now)
     osc.frequency.exponentialRampToValueAtTime(36, now + 0.38)
-    g.gain.setValueAtTime(0.35, now)
+    g.gain.setValueAtTime(0.32, now)
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
     osc.connect(g)
     g.connect(this.master)
@@ -236,7 +338,7 @@ export class KtxAudio {
       osc.type = 'sine'
       osc.frequency.value = freq
       g.gain.setValueAtTime(0.001, t)
-      g.gain.linearRampToValueAtTime(0.14, t + 0.02)
+      g.gain.linearRampToValueAtTime(0.11, t + 0.02)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.34)
       osc.connect(g)
       g.connect(this.master!)

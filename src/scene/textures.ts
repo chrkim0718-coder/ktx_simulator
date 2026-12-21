@@ -244,3 +244,51 @@ export function createTerrainTexture(): T.CanvasTexture {
   }
   return toTexture(c, 5, 2)
 }
+
+/** High-detail Korean mountain forest canopy + granite rock striation texture (multiplied with vertex colors) */
+export function createMountainSurfaceTexture(): T.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512)
+  // Neutral-bright organic base so vertex colors control elevation & granite tint cleanly
+  ctx.fillStyle = '#c8cfc4'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Soft undulating forest canopy patches (layered pine & oak crowns)
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 137 + Math.floor(i / 13) * 29) % 512
+    const y = (i * 211 + Math.floor(i / 17) * 31) % 512
+    const r = 6 + (i % 14)
+    const shade = 155 + ((i * 23) % 68)
+    ctx.fillStyle = `rgba(${shade - 10}, ${shade + 4}, ${shade - 12}, 0.42)`
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    // Dark canopy shadow pocket underneath each tree crown cluster
+    ctx.fillStyle = `rgba(${shade - 68}, ${shade - 54}, ${shade - 62}, 0.32)`
+    ctx.beginPath()
+    ctx.arc(x + 2, y + 3, r * 0.65, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Subtle granite ridge striations & gully crevices
+  for (let i = 0; i < 160; i++) {
+    const x = (i * 89) % 512
+    const y = (i * 149) % 512
+    const len = 18 + (i % 40)
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(72, 78, 74, 0.24)' : 'rgba(235, 238, 230, 0.18)'
+    ctx.lineWidth = 1.5 + (i % 2)
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + len * 0.4, y + len)
+    ctx.stroke()
+  }
+
+  // Crisp micro-foliage & scree grain
+  for (let i = 0; i < 7000; i++) {
+    const x = (i * 67 + Math.floor(i / 9) * 17) % 512
+    const y = (i * 193 + Math.floor(i / 11) * 23) % 512
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(30, 44, 28, 0.14)' : 'rgba(245, 248, 238, 0.08)'
+    ctx.fillRect(x, y, 2, 2)
+  }
+
+  return toTexture(c, 12, 4)
+}

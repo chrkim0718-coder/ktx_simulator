@@ -49,60 +49,199 @@ function createFuselageGeo(W: number, H: number, F: number, length: number): T.E
   return geo
 }
 
-/** True multi-station lofted 3D aerodynamic KTX-Sancheon shark/duckbill nose hull */
+/** True multi-station UV-mapped 3D aerodynamic KTX-Sancheon ("산천어") nose hull */
 function createLoftedKtxNose(W: number, H: number, F: number, noseLen: number): T.BufferGeometry {
-  const stations = 14
-  const ringPts = 16
+  const stations = 24
+  const ringPts = 32
   const bodyH = H - F
   const hw = W / 2
 
   const positions: number[] = []
+  const uvs: number[] = []
   const indices: number[] = []
 
   for (let s = 0; s <= stations; s++) {
-    const t = s / stations // 0 = rear bulkhead joining cab, 1 = sleek pointed tip
+    const t = s / stations // 0 = rear bulkhead joining cab, 1 = rounded salmon snout tip
     const z = -t * noseLen
 
-    // Width tapers smoothly (clamped >= 0 to prevent NaN vertices at nose tip t=1)
-    const scaleX = Math.pow(Math.max(0, 1 - t * t), 0.62) * (1 - 0.18 * t) + 0.04 * (1 - t)
-    // Top roof drops sharply through windshield zone (t=0..0.42) then glides smoothly to snout
-    const topH =
-      t < 0.42
-        ? bodyH * (1 - 0.56 * Math.pow(t / 0.42, 1.35))
-        : bodyH * 0.44 * Math.pow(Math.max(0, 1 - (t - 0.42) / 0.58), 0.72)
-    // Lower skirt rises slightly at the aerodynamic cowcatcher nose tip
-    const botY = F + 0.16 * Math.pow(t, 2.2)
+    // Broad muscular KTX-Sancheon salmon snout (stays wide through mid-nose, rounds smoothly at tip)
+    const scaleX = t < 0.999 ? Math.pow(Math.max(0, 1 - Math.pow(t, 2.35)), 0.42) : 0.015
+    // Authentic KTX-Sancheon profile: swept windshield drop (0..0.46), sleek salmon hood (0.46..0.90), rounded nose tip
+    let topH: number
+    if (t < 0.46) {
+      const k = t / 0.46
+      topH = bodyH * (1 - 0.45 * Math.pow(k, 1.3))
+    } else if (t < 0.90) {
+      const k = (t - 0.46) / 0.44
+      topH = bodyH * (0.55 - 0.29 * Math.pow(k, 1.15))
+    } else {
+      const k = (t - 0.90) / 0.10
+      topH = bodyH * 0.26 * Math.sqrt(Math.max(0.002, 1 - k * k))
+    }
+    const botY = F + 0.08 * Math.pow(t, 2.0) + (t > 0.92 ? 0.14 * Math.pow((t - 0.92) / 0.08, 2) : 0)
 
-    for (let r = 0; r < ringPts; r++) {
-      const ang = (r / ringPts) * Math.PI * 2 // 0 = right, PI/2 = top, PI = left, 3PI/2 = bottom
+    // Repeat seam vertex (r = 0..ringPts) so UV u=0..1 wraps cleanly with u=0.5 at TOP CENTER
+    for (let r = 0; r <= ringPts; r++) {
+      const u = r / ringPts
+      const ang = -Math.PI / 2 + u * Math.PI * 2 // u=0: bottom, u=0.25: right, u=0.5: TOP, u=0.75: left, u=1: bottom
       const ca = Math.cos(ang)
       const sa = Math.sin(ang)
-      // Superellipse cross-section for sleek modern high-speed rail curvature
-      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.75) * hw * Math.max(0.05, scaleX)
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.72) * hw * Math.max(0.015, scaleX)
       const sy =
         sa >= 0
-          ? botY + Math.max(0.12, topH) * (0.45 + 0.55 * Math.pow(sa, 0.78))
-          : botY + Math.max(0.12, topH) * (0.45 - 0.45 * Math.pow(-sa, 0.85))
+          ? botY + Math.max(0.06, topH) * (0.42 + 0.58 * Math.pow(sa, 0.76))
+          : botY + Math.max(0.06, topH) * (0.42 - 0.42 * Math.pow(-sa, 0.85))
       positions.push(sx, sy, z)
+      uvs.push(u, 1 - t) // canvas y=0 is t=0 (rear roof), y=1024 is t=1 (nose tip)
     }
   }
 
+  const stride = ringPts + 1
   for (let s = 0; s < stations; s++) {
     for (let r = 0; r < ringPts; r++) {
-      const rn = (r + 1) % ringPts
-      const a = s * ringPts + r
-      const b = s * ringPts + rn
-      const c = (s + 1) * ringPts + rn
-      const d = (s + 1) * ringPts + r
+      const a = s * stride + r
+      const b = s * stride + r + 1
+      const c = (s + 1) * stride + r + 1
+      const d = (s + 1) * stride + r
       indices.push(a, d, b, b, d, c)
     }
   }
 
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
   geo.setIndex(indices)
   geo.computeVertexNormals()
   return geo
+}
+
+/** Authentic 1024x1024 KTX-Sancheon (110000 series) nose livery matching real KORAIL photos */
+function createKtxSancheonNoseTexture(isFront: boolean): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 1024
+  const ctx = c.getContext('2d')!
+
+  // 1) Pearl-white / silver-white aerodynamic fuselage base
+  ctx.fillStyle = '#edf1f5'
+  ctx.fillRect(0, 0, 1024, 1024)
+
+  // 2) Dark metallic lower under-nose skirt along bottom (u < 0.13 and u > 0.87)
+  ctx.fillStyle = '#2d3748'
+  ctx.fillRect(0, 0, 134, 1024)
+  ctx.fillRect(890, 0, 134, 1024)
+
+  // 3) Signature KTX-Sancheon Korail Royal Blue (#2254b8) swept visor mask framing the windshield!
+  // Note: x=512 is TOP CENTER, y=0 is rear (t=0), y=1024 is snout tip (t=1)
+  const blueGrad = ctx.createLinearGradient(0, 0, 0, 560)
+  blueGrad.addColorStop(0, '#1e4ea8')
+  blueGrad.addColorStop(0.6, '#275cc4')
+  blueGrad.addColorStop(1, '#1f51b2')
+  ctx.fillStyle = blueGrad
+  ctx.beginPath()
+  ctx.moveTo(230, 0)
+  ctx.lineTo(794, 0)
+  ctx.quadraticCurveTo(785, 315, 720, 485)
+  ctx.lineTo(665, 515)
+  ctx.quadraticCurveTo(512, 535, 359, 515)
+  ctx.lineTo(304, 485)
+  ctx.quadraticCurveTo(239, 315, 230, 0)
+  ctx.closePath()
+  ctx.fill()
+
+  // Crisp metallic seam line bordering the blue hood
+  ctx.strokeStyle = '#cbd5e1'
+  ctx.lineWidth = 4
+  ctx.stroke()
+
+  // 4) Flush Curved Wrap-Around Smoked Cockpit Windshield (t = 0.05..0.44)
+  ctx.fillStyle = '#0c1524'
+  ctx.beginPath()
+  ctx.moveTo(318, 52)
+  ctx.quadraticCurveTo(512, 28, 706, 52)
+  ctx.quadraticCurveTo(732, 245, 676, 446)
+  ctx.quadraticCurveTo(512, 472, 348, 446)
+  ctx.quadraticCurveTo(292, 245, 318, 52)
+  ctx.closePath()
+  ctx.fill()
+
+  // Sky reflection sheen across curved windshield glass
+  const glassSheen = ctx.createLinearGradient(340, 75, 660, 430)
+  glassSheen.addColorStop(0, 'rgba(186, 218, 248, 0.30)')
+  glassSheen.addColorStop(0.45, 'rgba(84, 134, 184, 0.14)')
+  glassSheen.addColorStop(1, 'rgba(15, 23, 42, 0.05)')
+  ctx.fillStyle = glassSheen
+  ctx.fill()
+
+  // Crisp black gasket bezel around windshield
+  ctx.strokeStyle = '#1e293b'
+  ctx.lineWidth = 10
+  ctx.stroke()
+
+  // Authentic single center-mounted KTX-Sancheon windshield wiper
+  ctx.strokeStyle = '#334155'
+  ctx.lineWidth = 7
+  ctx.beginPath()
+  ctx.moveTo(512, 464)
+  ctx.lineTo(548, 250)
+  ctx.stroke()
+
+  // 5) Iconic KTX-Sancheon Slanted Black Wedge Headlight Clusters (angled inward toward snout tip!)
+  for (const side of [-1, 1]) {
+    ctx.save()
+    ctx.translate(512 + side * 145, 675)
+    ctx.scale(side, 1)
+    // Sharp triangular-wedge black housing matching close-up KBS photo!
+    ctx.fillStyle = '#0f172a'
+    ctx.beginPath()
+    ctx.moveTo(-36, 72)
+    ctx.lineTo(58, -58)
+    ctx.lineTo(14, -46)
+    ctx.lineTo(-56, 48)
+    ctx.closePath()
+    ctx.fill()
+    // Twin stacked LED headlight (white) or taillight (red) reflectors inside the wedge
+    ctx.fillStyle = isFront ? '#ffffff' : '#ff2a3c'
+    ctx.shadowColor = isFront ? '#e0f2fe' : '#ff2a3c'
+    ctx.shadowBlur = 10
+    ctx.beginPath()
+    ctx.ellipse(-20, 32, 13, 9, -0.5, 0, Math.PI * 2)
+    ctx.ellipse(12, -8, 13, 9, -0.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // 6) Signature KTX-Sancheon vertical ventilation perforations flanking the center snout
+  ctx.fillStyle = 'rgba(71, 85, 105, 0.52)'
+  for (const side of [-1, 1]) {
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 3; col++) {
+        ctx.fillRect(512 + side * (54 + col * 14) - 3, 625 + row * 19, 6, 4)
+      }
+    }
+  }
+
+  // 7) Authentic KTX-Sancheon clamshell coupler hatch seams on rounded white snout
+  ctx.strokeStyle = 'rgba(71, 85, 105, 0.52)'
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  ctx.moveTo(355, 760)
+  ctx.quadraticCurveTo(512, 808, 669, 760)
+  ctx.moveTo(512, 786)
+  ctx.lineTo(512, 1012)
+  ctx.stroke()
+
+  // Subtle side trainset number "104" on white lower cheeks
+  ctx.fillStyle = '#475569'
+  ctx.font = 'bold 26px monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText('104', 255, 650)
+  ctx.fillText('104', 769, 650)
+
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = 8
+  return tex
 }
 
 function makeBulkheadDisplayTexture(): T.CanvasTexture {
@@ -385,23 +524,15 @@ function makePowerCar(
     clearcoatRoughness: 0.08,
   })
   const blueMat = new T.MeshPhysicalMaterial({
-    color: c.blueStripe,
+    color: 0x2254b8,
     roughness: 0.18,
     metalness: 0.22,
     clearcoat: 0.9,
   })
-  const navyMat = new T.MeshPhysicalMaterial({ color: 0x0a254d, roughness: 0.22, metalness: 0.3, clearcoat: 0.8 })
+  const skirtMat = new T.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.35 })
   const darkMat = new T.MeshStandardMaterial({ color: 0x222a35, roughness: 0.55, metalness: 0.5 })
   const wheelMat = new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.22 })
   const steelMat = new T.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.3 })
-  const glassMat = new T.MeshPhysicalMaterial({
-    color: 0x0b192c,
-    roughness: 0.05,
-    metalness: 0.25,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0.82,
-  })
 
   // Rear curved fuselage section (behind nose/cab at z = -L/2 + 6.4)
   const noseLen = 6.4
@@ -413,26 +544,26 @@ function makePowerCar(
   bodyMesh.receiveShadow = true
   g.add(bodyMesh)
 
-  // Dynamic Korail blue lower swoosh & navy accent band along power car sides
+  // Authentic KTX-Sancheon side livery: Korail Royal Blue upper roof/shoulder sweep + clean pearl-white flank + silver lower skirt
   for (const side of [-1, 1]) {
-    const stripe = new T.Mesh(new T.BoxGeometry(0.04, 0.56, bodyLen - 0.1), blueMat)
-    stripe.position.set(side * (W / 2 + 0.005), F + 0.44, bodyZ)
-    g.add(stripe)
-    const accent = new T.Mesh(new T.BoxGeometry(0.04, 0.14, bodyLen - 0.1), navyMat)
-    accent.position.set(side * (W / 2 + 0.006), F + 0.78, bodyZ)
-    g.add(accent)
+    const upperBlue = new T.Mesh(new T.BoxGeometry(0.04, 0.58, bodyLen - 0.1), blueMat)
+    upperBlue.position.set(side * (W / 2 + 0.006), H - 0.50, bodyZ)
+    g.add(upperBlue)
+    const lowerSkirt = new T.Mesh(new T.BoxGeometry(0.036, 0.38, bodyLen - 0.1), skirtMat)
+    lowerSkirt.position.set(side * (W / 2 + 0.005), F + 0.28, bodyZ)
+    g.add(lowerSkirt)
 
     // Side ventilation grilles near power transformers
-    const grille = new T.Mesh(new T.BoxGeometry(0.05, 0.78, 3.8), darkMat)
-    grille.position.set(side * (W / 2 + 0.004), F + 1.56, bodyZ + 2.2)
+    const grille = new T.Mesh(new T.BoxGeometry(0.05, 0.68, 3.8), darkMat)
+    grille.position.set(side * (W / 2 + 0.004), F + 1.48, bodyZ + 2.2)
     g.add(grille)
 
-    // Crisp "KTX-산천" livery decal
+    // Crisp "KTX-산천" livery decal on clean pearl-white side flank
     const decal = new T.Mesh(
       new T.PlaneGeometry(4.2, 1.05),
       new T.MeshBasicMaterial({ map: liveryTex, transparent: true })
     )
-    decal.position.set(side * (W / 2 + 0.02), F + 1.48, bodyZ - 3.6)
+    decal.position.set(side * (W / 2 + 0.02), F + 1.28, bodyZ - 3.6)
     decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
     g.add(decal)
   }
@@ -444,54 +575,19 @@ function makePowerCar(
   addDetailedBogie(g, -L * 0.24, darkMat, wheelMat, steelMat)
   addDetailedBogie(g, L * 0.30, darkMat, wheelMat, steelMat)
 
-  // Exterior aerodynamic lofted nose + flush wrap-around cockpit glass
+  // Exterior authentic UV-textured aerodynamic KTX-Sancheon ("산천어") nose hull (zero floating boxes!)
   const extShell = new T.Group()
-  const noseHull = new T.Mesh(createLoftedKtxNose(W, H, F, noseLen), bodyMat)
+  const noseMat = new T.MeshPhysicalMaterial({
+    map: createKtxSancheonNoseTexture(isFront),
+    roughness: 0.14,
+    metalness: 0.16,
+    clearcoat: 0.96,
+    clearcoatRoughness: 0.08,
+  })
+  const noseHull = new T.Mesh(createLoftedKtxNose(W, H, F, noseLen), noseMat)
   noseHull.position.z = -L / 2 + noseLen
   noseHull.castShadow = true
   extShell.add(noseHull)
-
-  // Flush raked wrap-around smoked cockpit windshield + metallic bezel frame + exterior wiper arm
-  // Note: nose slopes DOWN toward -z, so negative rotation.x tilts +z up and -z down flush with the hull!
-  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.64, 0.07, 1.92), glassMat)
-  extGlass.position.set(0, F + 1.56, -L / 2 + 4.78)
-  extGlass.rotation.x = -0.36
-  extShell.add(extGlass)
-  const extFrame = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.05, 2.02), darkMat)
-  extFrame.position.set(0, F + 1.53, -L / 2 + 4.80)
-  extFrame.rotation.x = -0.36
-  extShell.add(extFrame)
-  const extWiper = new T.Mesh(new T.BoxGeometry(0.03, 0.03, 0.78), darkMat)
-  extWiper.position.set(0.18, F + 1.52, -L / 2 + 4.45)
-  extWiper.rotation.set(-0.36, -0.32, 0)
-  extShell.add(extWiper)
-
-  // Tapered Korail blue nose side swoosh flush with lower nose
-  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.74, 0.24, 3.2), blueMat)
-  noseStripe.position.set(0, F + 0.38, -L / 2 + 4.45)
-  extShell.add(noseStripe)
-
-  // Recessed dual LED headlight / taillight pods tucked flush inside aerodynamic nose contours
-  const lampColor = isFront ? 0xffffff : 0xff2b3d
-  const lampMat = new T.MeshBasicMaterial({ color: lampColor })
-  for (const side of [-1, 1]) {
-    const pod = new T.Mesh(new T.BoxGeometry(0.32, 0.16, 0.28), darkMat)
-    pod.position.set(side * 0.36, F + 0.44, -L / 2 + 1.72)
-    pod.rotation.set(-0.18, side * -0.32, 0)
-    extShell.add(pod)
-    const lamp = new T.Mesh(new T.BoxGeometry(0.24, 0.10, 0.08), lampMat)
-    lamp.position.set(side * 0.36, F + 0.44, -L / 2 + 1.58)
-    lamp.rotation.set(-0.18, side * -0.32, 0)
-    extShell.add(lamp)
-  }
-  // Front nose coupler hatch seam & Korail blue emblem nose crest (flush with nose slope)
-  const couplerHatch = new T.Mesh(new T.BoxGeometry(0.42, 0.18, 0.08), darkMat)
-  couplerHatch.position.set(0, F + 0.24, -L / 2 + 0.76)
-  extShell.add(couplerHatch)
-  const emblem = new T.Mesh(new T.BoxGeometry(0.42, 0.12, 0.05), blueMat)
-  emblem.position.set(0, F + 0.72, -L / 2 + 2.38)
-  emblem.rotation.x = -0.34
-  extShell.add(emblem)
 
   // Driver side cab access doors + brushed stainless vertical handrails
   for (const side of [-1, 1]) {
@@ -586,8 +682,8 @@ function makePassengerCoach(
       metalness: 0.18,
       clearcoat: 0.95,
     })
-    const blueMat = new T.MeshPhysicalMaterial({ color: c.blueStripe, roughness: 0.18, metalness: 0.22, clearcoat: 0.85 })
-    const navyMat = new T.MeshPhysicalMaterial({ color: 0x0a254d, roughness: 0.22, metalness: 0.3 })
+    const blueMat = new T.MeshPhysicalMaterial({ color: 0x2254b8, roughness: 0.18, metalness: 0.22, clearcoat: 0.88 })
+    const skirtMat = new T.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.35 })
     const glassMat = new T.MeshPhysicalMaterial({ color: 0x102238, roughness: 0.06, metalness: 0.3, clearcoat: 1.0 })
 
     // Smooth curved-shoulder extruded coach fuselage
@@ -596,16 +692,16 @@ function makePassengerCoach(
     hull.receiveShadow = true
     g.add(hull)
 
-    // Individual separated passenger windows with dark mullions + Korail blue/navy livery + plug-doors + side LED
+    // Authentic KTX-Sancheon coach livery: continuous dark panoramic window band, Korail Royal Blue door vestibules & silver lower skirt
     const ledDestMat = new T.MeshBasicMaterial({ color: 0xfef08a })
     for (const side of [-1, 1]) {
       const sx = side * (W / 2 + 0.008)
-      const band = new T.Mesh(new T.BoxGeometry(0.03, 0.88, L - 2.6), glassMat)
+      const band = new T.Mesh(new T.BoxGeometry(0.03, 0.88, L - 3.2), glassMat)
       band.position.set(sx, F + 1.44, 0)
       g.add(band)
 
       // Crisp vertical window divider mullions separating individual KTX panoramic windows
-      for (let wz = -L / 2 + 2.2; wz <= L / 2 - 2.2; wz += 2.15) {
+      for (let wz = -L / 2 + 2.4; wz <= L / 2 - 2.4; wz += 2.15) {
         const mullion = new T.Mesh(new T.BoxGeometry(0.036, 0.88, 0.14), bodyMat)
         mullion.position.set(sx, F + 1.44, wz)
         g.add(mullion)
@@ -613,24 +709,21 @@ function makePassengerCoach(
 
       // Glowing amber side LED destination indicator next to boarding door
       const sideLed = new T.Mesh(new T.BoxGeometry(0.04, 0.16, 0.64), ledDestMat)
-      sideLed.position.set(sx, F + 1.72, -L / 2 + 1.9)
+      sideLed.position.set(sx, F + 1.72, -L / 2 + 2.1)
       g.add(sideLed)
 
-      const stripe = new T.Mesh(new T.BoxGeometry(0.035, 0.52, L - 0.3), blueMat)
-      stripe.position.set(sx, F + 0.40, 0)
-      g.add(stripe)
+      // Sleek silver-grey aerodynamic lower skirt (matching real KTX-Sancheon photo!)
+      const lowerSkirt = new T.Mesh(new T.BoxGeometry(0.035, 0.38, L - 0.3), skirtMat)
+      lowerSkirt.position.set(sx, F + 0.28, 0)
+      g.add(lowerSkirt)
 
-      const accent = new T.Mesh(new T.BoxGeometry(0.036, 0.12, L - 0.3), navyMat)
-      accent.position.set(sx, F + 0.72, 0)
-      g.add(accent)
-
-      // Passenger sliding plug-door frames at coach ends
-      for (const dz of [-L / 2 + 0.95, L / 2 - 0.95]) {
-        const doorFrame = new T.Mesh(new T.BoxGeometry(0.04, 1.98, 0.95), steelMat)
-        doorFrame.position.set(sx, F + 1.05, dz)
-        g.add(doorFrame)
+      // Iconic Korail Royal Blue full-height boarding vestibule & oval-window plug doors at coach ends!
+      for (const dz of [-L / 2 + 1.0, L / 2 - 1.0]) {
+        const blueVestibule = new T.Mesh(new T.BoxGeometry(0.04, 2.08, 1.55), blueMat)
+        blueVestibule.position.set(sx, F + 1.18, dz)
+        g.add(blueVestibule)
         const doorWin = new T.Mesh(new T.BoxGeometry(0.046, 0.72, 0.42), glassMat)
-        doorWin.position.set(sx, F + 1.44, dz)
+        doorWin.position.set(sx, F + 1.46, dz)
         g.add(doorWin)
       }
 
