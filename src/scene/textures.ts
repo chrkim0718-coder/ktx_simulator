@@ -214,18 +214,33 @@ export function createCabDisplayTexture(): T.CanvasTexture {
   return tex
 }
 
-/** Lush grass/farmland terrain texture */
+/** Natural organic Korean countryside terrain texture (soft rice paddies, meadows, earthen tracks) */
 export function createTerrainTexture(): T.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256)
-  ctx.fillStyle = '#4c7c48'
-  ctx.fillRect(0, 0, 256, 256)
-  // Farmland patchwork
-  const greens = ['#487644', '#55854c', '#3f6a3c', '#618f54', '#587f47']
-  for (let y = 0; y < 256; y += 64) {
-    for (let x = 0; x < 256; x += 64) {
-      ctx.fillStyle = greens[(x / 64 + y / 32) % greens.length]
-      ctx.fillRect(x, y, 62, 62)
-    }
+  const [c, ctx] = makeCanvas(512, 512)
+  ctx.fillStyle = '#4e6f45'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Soft natural patchwork of rice fields, grass meadows & earthy soil strips
+  const tones = ['#4a6b42', '#567749', '#44623e', '#5d7c4c', '#536e46', '#61744d']
+  for (let i = 0; i < 42; i++) {
+    const x = (i * 97) % 512
+    const y = (i * 151) % 512
+    const w = 48 + ((i * 37) % 90)
+    const h = 42 + ((i * 59) % 84)
+    ctx.fillStyle = tones[i % tones.length]
+    ctx.fillRect(x, y, w, h)
+    // Subtle earthen levee border between fields
+    ctx.strokeStyle = 'rgba(116, 108, 86, 0.35)'
+    ctx.lineWidth = 2
+    ctx.strokeRect(x, y, w, h)
   }
-  return toTexture(c, 8, 2)
+
+  // Organic fine foliage & soil speckle noise (eliminates blocky tiling!)
+  for (let i = 0; i < 6500; i++) {
+    const x = (i * 73 + Math.floor(i / 11) * 19) % 512
+    const y = (i * 199 + Math.floor(i / 7) * 23) % 512
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,230,0.05)' : 'rgba(20,35,18,0.09)'
+    ctx.fillRect(x, y, 3, 3)
+  }
+  return toTexture(c, 5, 2)
 }

@@ -11,10 +11,11 @@ import { buildCorridorChunk, CHUNK_LEN, createCorridorMaterials, type CorridorMa
 import { buildKtxStation } from './station-ktx.ts'
 import { buildSeoulLandmarks } from './landmarks-seoul.ts'
 import { HdriSkyManager, SKY_PALETTES } from './sky.ts'
+import { PrecipitationOverlay } from './precipitation.ts'
 
-export type CameraMode = 'cab' | 'passenger' | 'window' | 'exterior' | 'front' | 'trackside'
+export type CameraMode = 'cab' | 'passenger' | 'window' | 'exterior' | 'front' | 'trackside' | 'drone'
 export type TimePreset = 'day' | 'sunset' | 'night'
-export type WeatherPreset = 'clear' | 'rain'
+export type WeatherPreset = 'clear' | 'rain' | 'snow' | 'storm' | 'thunder' | 'wind'
 
 export class KtxWorld {
   readonly renderer: T.WebGLRenderer
@@ -44,7 +45,8 @@ export class KtxWorld {
   private readonly tunnelColor = new T.Color(0x070d16)
   private readonly opposingTrain: T.Group
   private readonly highwayCars: { mesh: T.Group; d: number; laneX: number; speedMs: number }[] = []
-  private readonly rainPoints: T.Points
+  private readonly precipitation = new PrecipitationOverlay()
+  private lastRenderMs = performance.now()
   private opposingD = 1200
   private tracksideD = 120
   private eyeOutside = 1
@@ -87,9 +89,9 @@ export class KtxWorld {
     this.composer.addPass(new RenderPass(this.scene, this.camera))
     this.bloomPass = new UnrealBloomPass(
       new T.Vector2(window.innerWidth, window.innerHeight),
-      0.14, // refined filmic bloom strength
-      0.42, // tight radius
-      1.35  // high HDR threshold so sunlit white surfaces never wash out
+      0.06, // ultra-subtle natural bloom (zero harsh glare)
+      0.3,
+      1.85
     )
     this.composer.addPass(this.bloomPass)
     this.composer.addPass(new OutputPass())
@@ -104,10 +106,8 @@ export class KtxWorld {
     // Parallel Gyeongbu Expressway moving car traffic (inspired by kuris/fableflight/src/cars.rs)
     this.initHighwayTraffic()
 
-    // Dynamic 3D rain streaks around camera
-    this.rainPoints = this.buildRainSystem()
-    this.rainPoints.visible = false
-    this.scene.add(this.rainPoints)
+    // Full seoul-line2 GPU 3D precipitation (rain, snow, storm, thunder+lightning, wind + car-envelope culling!)
+    this.precipitation.attachScene(this.scene)
 
     for (const st of this.course.stations) {
       const mesh = buildKtxStation(this.course, st)
@@ -122,26 +122,6 @@ export class KtxWorld {
     this.setCameraMode('cab')
     this.resize()
     this.updateChunks(sim.position)
-  }
-
-  private buildRainSystem(): T.Points {
-    const count = 1400
-    const positions = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 44
-      positions[i * 3 + 1] = Math.random() * 24 - 4
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 60
-    }
-    const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.BufferAttribute(positions, 3))
-    const mat = new T.PointsMaterial({
-      color: 0xdbeafe,
-      size: 0.14,
-      transparent: true,
-      opacity: 0.65,
-      depthWrite: false,
-    })
-    return new T.Points(geo, mat)
   }
 
   private buildOpposingTrain(): T.Group {
@@ -313,9 +293,9 @@ export class KtxWorld {
 
   setWeather(w: WeatherPreset) {
     this.weather = w
-    this.rainPoints.visible = w === 'rain'
-    // Wet rails gleam brighter in rain!
-    this.mats.rail.roughness = w === 'rain' ? 0.08 : 0.16
+    this.precipitation.setMode(w)
+    const wet = w === 'rain' || w === 'storm' || w === 'thunder'
+    this.mats.rail.roughness = wet ? 0.08 : 0.16
   }
 
   setCameraMode(mode: CameraMode) {
@@ -372,10 +352,14 @@ export class KtxWorld {
 
   render() {
     if (this.closed) return
-    const nowSec = (performance.now() - this.startMs) * 0.001
+    const nowMs = performance.now()
+    const frameDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastRenderMs) * 0.001))
+    this.lastRenderMs = nowMs
+    const nowSec = (nowMs - this.startMs) * 0.001
     const pos = this.sim.position
     const speedKmh = this.sim.velocityKmh
     const inTunnel = this.course.isTunnel(pos + this.course.halfTrain)
+    const isWet = this.weather === 'rain' || this.weather === 'storm' || this.weather === 'thunder'
 
     this.updateChunks(pos)
     this.train.update(
@@ -387,7 +371,7 @@ export class KtxWorld {
         nextTargetKmh: this.sim.atc.nextTargetKmh,
         notch: this.sim.notch,
         elapsedSec: this.sim.elapsed,
-        raining: this.weather === 'rain' && !inTunnel,
+        raining: isWet && !inTunnel,
         timeSec: nowSec,
       },
       inTunnel
@@ -438,27 +422,37 @@ export class KtxWorld {
     this.eyeOutside += (targetOut - this.eyeOutside) * 0.14
     this.sky.setTunnelMode(inTunnel, this.scene)
     this.fog.color.copy(this.tunnelColor).lerp(this.skyFogColor, this.eyeOutside)
-    const baseFog = this.weather === 'rain' ? 0.0011 : this.timePreset === 'night' ? 0.00085 : 0.00038
+    const isHeavy = this.weather === 'storm' || this.weather === 'thunder'
+    const baseFog = isHeavy ? 0.0014 : isWet || this.weather === 'snow' ? 0.00095 : this.timePreset === 'night' ? 0.00085 : 0.00038
     this.fog.density = mix(0.0022, baseFog, this.eyeOutside)
-    this.hemiLight.intensity = mix(0.32, p.ambientInt * (this.weather === 'rain' ? 0.78 : 1), this.eyeOutside)
-    this.sunLight.intensity = mix(0.06, p.sunInt * (this.weather === 'rain' ? 0.55 : 1), this.eyeOutside)
+    const weatherDim = isHeavy ? 0.52 : isWet || this.weather === 'snow' ? 0.72 : 1.0
+    this.hemiLight.intensity = mix(0.32, p.ambientInt * weatherDim + this.precipitation.lightning * 1.4, this.eyeOutside)
+    this.sunLight.intensity = mix(0.06, p.sunInt * (isHeavy ? 0.25 : isWet ? 0.45 : 1.0), this.eyeOutside)
 
     this.updateCamera(nowSec, speedKmh)
 
-    // Update falling rain streaks around camera
-    if (this.weather === 'rain' && !inTunnel) {
-      this.rainPoints.visible = true
-      this.rainPoints.position.copy(this.camera.position)
-      const attr = this.rainPoints.geometry.attributes.position as T.BufferAttribute
-      for (let i = 0; i < attr.count; i++) {
-        let y = attr.getY(i) - 0.55
-        if (y < -6) y = 18
-        attr.setY(i, y)
-      }
-      attr.needsUpdate = true
-    } else {
-      this.rainPoints.visible = false
-    }
+    // Step full seoul-line2 GPU 3D precipitation + windshield/lightning overlay
+    const activeCar = this.cameraMode === 'passenger' || this.cameraMode === 'window' ? this.train.cars[1] : this.train.cars[0]
+    this.precipitation.update({
+      dt: frameDt,
+      speed: this.sim.speed,
+      camMode: this.cameraMode,
+      inTunnel,
+      outside: this.eyeOutside,
+      lamps: this.timePreset === 'night' ? 1 : 0.15,
+      camera: this.camera,
+      car: activeCar,
+      train: {
+        length: this.cameraMode === 'passenger' || this.cameraMode === 'window' ? this.course.train.coachLength : this.course.train.powerCarLength,
+        width: this.course.train.width,
+        height: this.course.train.height,
+        floor: this.course.train.floorHeight,
+        doors: [-7.5, 7.5],
+        isCabCar: this.cameraMode === 'cab',
+        leftDoor: 0,
+        rightDoor: 0,
+      },
+    })
 
     // Dynamic speed-linked FOV
     const speedFrac = clamp(speedKmh / 300, 0, 1)
@@ -513,6 +507,16 @@ export class KtxWorld {
       this.camera.position.set(tf.x + rightX * 9.5, tf.y + 2.8, tf.z + rightZ * 9.5)
       this.camera.lookAt(leadCar.position.x, leadCar.position.y + 2.1, leadCar.position.z)
       return
+    } else if (this.cameraMode === 'drone') {
+      // Distant 360° continuously orbiting aerial drone chase camera following the full 201m KTX-Sancheon
+      const midCar = this.train.cars[4]
+      const angle = nowSec * 0.18 + this.lookYaw * 1.6
+      const radius = 95
+      const height = clamp(46 + Math.sin(nowSec * 0.25) * 8 + this.lookPitch * 45, 16, 110)
+      localPos.set(Math.sin(angle) * radius, height, -Math.cos(angle) * radius)
+      localTarget.set(0, 2.5, 0)
+      midCar.localToWorld(localPos)
+      midCar.localToWorld(localTarget)
     } else if (this.cameraMode === 'front') {
       localPos.set(swayX * 0.6, spec.floorHeight + 1.48 + bobY * 0.6, -spec.powerCarLength / 2 - 0.35)
       localTarget.set(
@@ -570,8 +574,7 @@ export class KtxWorld {
     this.sky.dispose()
     this.mats.dispose()
     this.train.dispose()
-    this.rainPoints.geometry.dispose()
-    ;(this.rainPoints.material as T.Material).dispose()
+    this.precipitation.dispose()
     this.composer.dispose()
     this.renderer.dispose()
   }

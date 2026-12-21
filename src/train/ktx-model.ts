@@ -444,35 +444,35 @@ function makePowerCar(
   addDetailedBogie(g, -L * 0.24, darkMat, wheelMat, steelMat)
   addDetailedBogie(g, L * 0.30, darkMat, wheelMat, steelMat)
 
-  // Exterior aerodynamic lofted nose + wrap-around cockpit glass (hidden ONLY when camera is inside cab)
+  // Exterior aerodynamic lofted nose + flush wrap-around cockpit glass
   const extShell = new T.Group()
   const noseHull = new T.Mesh(createLoftedKtxNose(W, H, F, noseLen), bodyMat)
   noseHull.position.z = -L / 2 + noseLen
   noseHull.castShadow = true
   extShell.add(noseHull)
 
-  // Sleek wrap-around smoked cockpit windshield on exterior nose
-  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.78, 1.15, 2.25), glassMat)
-  extGlass.position.set(0, F + 1.56, -L / 2 + 4.35)
-  extGlass.rotation.x = 0.48
+  // Flush raked wrap-around smoked cockpit windshield matching the exact loft slope
+  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.08, 2.05), glassMat)
+  extGlass.position.set(0, F + 1.62, -L / 2 + 4.82)
+  extGlass.rotation.x = 0.52
   extShell.add(extGlass)
 
-  // Korail blue nose side swoosh
-  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.32, 4.4), blueMat)
-  noseStripe.position.set(0, F + 0.38, -L / 2 + 3.8)
+  // Tapered Korail blue nose side swoosh flush with lower nose
+  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.28, 3.8), blueMat)
+  noseStripe.position.set(0, F + 0.42, -L / 2 + 4.2)
   extShell.add(noseStripe)
 
-  // Recessed dual LED headlight pods + chrome bezels + red marker lights
+  // Recessed dual LED headlight / taillight pods
   const lampColor = isFront ? 0xffffff : 0xff2b3d
   const lampMat = new T.MeshBasicMaterial({ color: lampColor })
   for (const side of [-1, 1]) {
-    const pod = new T.Mesh(new T.BoxGeometry(0.54, 0.24, 0.24), darkMat)
-    pod.position.set(side * 0.64, F + 0.56, -L / 2 + 1.15)
-    pod.rotation.y = side * -0.22
+    const pod = new T.Mesh(new T.BoxGeometry(0.46, 0.20, 0.22), darkMat)
+    pod.position.set(side * 0.56, F + 0.54, -L / 2 + 1.35)
+    pod.rotation.y = side * -0.25
     extShell.add(pod)
-    const lamp = new T.Mesh(new T.BoxGeometry(0.42, 0.14, 0.08), lampMat)
-    lamp.position.set(side * 0.64, F + 0.56, -L / 2 + 1.02)
-    lamp.rotation.y = side * -0.22
+    const lamp = new T.Mesh(new T.BoxGeometry(0.36, 0.12, 0.08), lampMat)
+    lamp.position.set(side * 0.56, F + 0.54, -L / 2 + 1.23)
+    lamp.rotation.y = side * -0.25
     extShell.add(lamp)
   }
   g.add(extShell)
@@ -516,11 +516,14 @@ function makePowerCar(
     cabInterior = cab.group
     wipers = cab.wipers
     g.add(cabInterior)
-  } else {
-    g.rotation.y = Math.PI
+    return { group: g, powerHandle, brakeHandle, cabInterior, extShell, wipers }
   }
 
-  return { group: g, powerHandle, brakeHandle, cabInterior, extShell, wipers }
+  // Wrap rear power car inside an outer pivot so update() quaternion NEVER overwrites the 180-deg flip!
+  g.rotation.y = Math.PI
+  const rearPivot = new T.Group()
+  rearPivot.add(g)
+  return { group: rearPivot, powerHandle, brakeHandle, cabInterior, extShell, wipers }
 }
 
 function makePassengerCoach(

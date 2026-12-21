@@ -28,17 +28,15 @@ export function buildKtxCabInterior(
   const F = spec.floorHeight
   const frontZ = -L / 2
 
-  const cowlMat = new T.MeshPhysicalMaterial({
-    color: 0x5c6470,
-    roughness: 0.34,
-    metalness: 0.52,
-    clearcoat: 0.35,
+  const cowlMat = new T.MeshStandardMaterial({
+    color: 0x4b535e,
+    roughness: 0.62,
+    metalness: 0.32,
   })
-  const deskSilverMat = new T.MeshPhysicalMaterial({
-    color: 0xa4acb5,
-    roughness: 0.3,
-    metalness: 0.38,
-    clearcoat: 0.45,
+  const deskSilverMat = new T.MeshStandardMaterial({
+    color: 0x8f98a3,
+    roughness: 0.58,
+    metalness: 0.25,
   })
   const bayMat = new T.MeshStandardMaterial({ color: 0x0b0f16, roughness: 0.65, metalness: 0.25 })
   const chromeMat = new T.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.92 })
@@ -111,21 +109,20 @@ export function buildKtxCabInterior(
   backWall.position.set(0, F + 1.15, bayZ - 0.10)
   g.add(backWall)
 
-  // Subtle warm recessed cockpit spot lamp under upper-left arch cowl (illuminates silver desk!)
-  const spotHousing = new T.Mesh(new T.CylinderGeometry(0.028, 0.034, 0.02, 12), chromeMat)
+  // Subtle warm recessed cockpit spot lamp (soft non-glaring accent)
+  const spotHousing = new T.Mesh(new T.CylinderGeometry(0.026, 0.032, 0.02, 12), chromeMat)
   spotHousing.position.set(-0.68, F + 1.40, bayZ + 0.16)
   g.add(spotHousing)
-  const spotBulb = new T.Mesh(new T.CircleGeometry(0.022, 12), new T.MeshBasicMaterial({ color: 0xfff3d6 }))
+  const spotBulb = new T.Mesh(new T.CircleGeometry(0.018, 12), new T.MeshBasicMaterial({ color: 0xcbb797 }))
   spotBulb.rotation.x = Math.PI / 2
   spotBulb.position.set(-0.68, F + 1.388, bayZ + 0.16)
   g.add(spotBulb)
 
-  const cowlLight = new T.PointLight(0xffe6c2, 1.8, 2.6, 1.8)
+  const cowlLight = new T.PointLight(0xffe6c2, 0.48, 2.2, 2.0)
   cowlLight.position.set(-0.52, F + 1.32, bayZ + 0.22)
   g.add(cowlLight)
 
-  // Soft warm red-amber indicator glow on left side of desk (signature look from reference photo!)
-  const redGlowLight = new T.PointLight(0xff4d2e, 0.9, 1.4, 2.0)
+  const redGlowLight = new T.PointLight(0xff5233, 0.25, 1.2, 2.2)
   redGlowLight.position.set(-0.78, F + 1.06, bayZ + 0.18)
   g.add(redGlowLight)
 
@@ -147,16 +144,20 @@ export function buildKtxCabInterior(
     g.add(bar)
   }
 
-  // Round chrome-bezel analog brake cylinder pressure gauge
-  const gaugeRing = new T.Mesh(new T.TorusGeometry(0.046, 0.008, 10, 20), chromeMat)
+  // Round chrome-bezel analog brake cylinder pressure gauge (dark crisp dial, no glare)
+  const gaugeRing = new T.Mesh(new T.TorusGeometry(0.044, 0.007, 10, 20), chromeMat)
   gaugeRing.position.set(-0.86, F + 1.00, bayZ - 0.03)
   g.add(gaugeRing)
   const gaugeFace = new T.Mesh(
-    new T.CircleGeometry(0.042, 20),
-    new T.MeshBasicMaterial({ color: 0xe2e8f0 })
+    new T.CircleGeometry(0.04, 20),
+    new T.MeshBasicMaterial({ color: 0x1e293b })
   )
   gaugeFace.position.set(-0.86, F + 1.00, bayZ - 0.032)
   g.add(gaugeFace)
+  const gaugeNeedle = new T.Mesh(new T.BoxGeometry(0.004, 0.032, 0.004), new T.MeshBasicMaterial({ color: 0xf87171 }))
+  gaugeNeedle.position.set(-0.86, F + 1.006, bayZ - 0.028)
+  gaugeNeedle.rotation.z = -0.55
+  g.add(gaugeNeedle)
 
   // Rotary chrome knobs & illuminated "10량" badge under Left ATC monitor
   for (let k = 0; k < 3; k++) {

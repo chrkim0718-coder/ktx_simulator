@@ -40,6 +40,7 @@ const CAMERAS: [CameraMode, string, string][] = [
   ['exterior', '4', '외부'],
   ['front', '5', '전방'],
   ['trackside', '6', '선로변'],
+  ['drone', '7', '드론뷰'],
 ]
 
 function gradeColor(t: GradeType): string {
@@ -256,11 +257,20 @@ export class KtxHud {
       this.cb.onTime(preset)
     })
 
-    let raining = false
+    const weathers: [WeatherPreset, string][] = [
+      ['clear', '맑음'],
+      ['rain', '비'],
+      ['snow', '눈'],
+      ['storm', '폭풍우'],
+      ['thunder', '뇌우'],
+      ['wind', '강풍'],
+    ]
+    let weatherIdx = 0
     this.root.querySelector('#btn-weather')?.addEventListener('click', (e) => {
-      raining = !raining
-      ;(e.currentTarget as HTMLElement).textContent = raining ? '비' : '맑음'
-      this.cb.onWeather(raining ? 'rain' : 'clear')
+      weatherIdx = (weatherIdx + 1) % weathers.length
+      const [preset, label] = weathers[weatherIdx]
+      ;(e.currentTarget as HTMLElement).textContent = label
+      this.cb.onWeather(preset)
     })
 
     const bgms: [BgmTrack, string][] = [

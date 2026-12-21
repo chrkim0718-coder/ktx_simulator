@@ -184,7 +184,15 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     onTime: (t: TimePreset) => world.applyLighting(t),
     onWeather: (w: WeatherPreset) => {
       world.setWeather(w)
-      hud.toast(w === 'rain' ? '날씨: 우천 (와이퍼 작동)' : '날씨: 맑음', 1600)
+      const names: Record<WeatherPreset, string> = {
+        clear: '맑음',
+        rain: '비 (와이퍼 작동)',
+        snow: '눈 (3D 강설)',
+        storm: '폭풍우',
+        thunder: '뇌우 (번개)',
+        wind: '강풍',
+      }
+      hud.toast(`날씨: ${names[w]}`, 1800)
     },
     onBgm: (track: BgmTrack) => {
       audio.init()
@@ -236,6 +244,7 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
       else if (e.key === '4') world.setCameraMode('exterior')
       else if (e.key === '5') world.setCameraMode('front')
       else if (e.key === '6') world.setCameraMode('trackside')
+      else if (e.key === '7') world.setCameraMode('drone')
     },
     { signal }
   )

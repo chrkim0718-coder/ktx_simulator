@@ -19,12 +19,51 @@ export interface CorridorMaterials {
   viaduct: T.MeshStandardMaterial
   truss: T.MeshStandardMaterial
   terrain: T.MeshStandardMaterial
+  urbanGround: T.MeshStandardMaterial
   mountain: T.MeshStandardMaterial
   building: T.MeshStandardMaterial
   treeFoliage: T.MeshStandardMaterial
   kmPost: T.MeshBasicMaterial
+  road: T.MeshStandardMaterial
   water: T.MeshPhysicalMaterial
   dispose: () => void
+}
+
+function createExpresswayTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext('2d')!
+  // Dark weathered asphalt
+  ctx.fillStyle = '#2d333b'
+  ctx.fillRect(0, 0, 256, 256)
+  for (let i = 0; i < 2000; i++) {
+    const x = (i * 53) % 256
+    const y = (i * 107) % 256
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)'
+    ctx.fillRect(x, y, 2, 2)
+  }
+  // Outer white shoulder lines
+  ctx.fillStyle = '#e2e8f0'
+  ctx.fillRect(10, 0, 5, 256)
+  ctx.fillRect(241, 0, 5, 256)
+  // Double yellow center divider
+  ctx.fillStyle = '#eab308'
+  ctx.fillRect(123, 0, 4, 256)
+  ctx.fillRect(129, 0, 4, 256)
+  // Dashed white lane lines
+  ctx.fillStyle = '#e2e8f0'
+  for (let y = 12; y < 256; y += 64) {
+    ctx.fillRect(68, y, 4, 34)
+    ctx.fillRect(184, y, 4, 34)
+  }
+  const tex = new T.CanvasTexture(c)
+  tex.wrapS = T.RepeatWrapping
+  tex.wrapT = T.RepeatWrapping
+  tex.repeat.set(1, 6)
+  tex.anisotropy = 8
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
 }
 
 export function createCorridorMaterials(): CorridorMaterials {
@@ -55,6 +94,8 @@ export function createCorridorMaterials(): CorridorMaterials {
   const metalRough = loadTex('/materials/metal_plate_02_Rough.webp', 2, 2, false)
 
   const facadeTex = loadTex('/art/facades.webp', 1, 1, true)
+  const urbanGroundDiff = loadTex('/materials/concrete_floor_03_Diffuse.webp', 14, 4, true)
+  const urbanGroundNor = loadTex('/materials/concrete_floor_03_nor_gl.webp', 14, 4, false)
   const treeTex = loadTex('/art/riverside-trees.webp', 1, 1, true)
   treeTex.wrapS = T.ClampToEdgeWrapping
   treeTex.wrapT = T.ClampToEdgeWrapping
@@ -110,6 +151,7 @@ export function createCorridorMaterials(): CorridorMaterials {
     roughness: 0.36,
   })
   const terrain = new T.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 })
+  const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, color: 0x9aa3ad, roughness: 0.92 })
   // Organic vertex-colored mountain ridge material (replaces primitive cones!)
   const mountain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: false })
   const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.45, metalness: 0.18 })
@@ -121,20 +163,22 @@ export function createCorridorMaterials(): CorridorMaterials {
     roughness: 0.88,
   })
   const kmPost = new T.MeshBasicMaterial({ color: 0xf8fafc })
+  const roadTex = createExpresswayTexture()
+  const road = new T.MeshStandardMaterial({ map: roadTex, roughness: 0.88 })
   const water = new T.MeshPhysicalMaterial({ color: 0x1d5e94, roughness: 0.12, metalness: 0.25, clearcoat: 0.95 })
 
   const mats = [
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
-    viaduct, truss, terrain, mountain, building, treeFoliage, kmPost, water,
+    viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
   ]
   const texs = [
-    slabTex, terrainTex, concreteDiff, concreteNor, concreteRough,
+    slabTex, terrainTex, roadTex, urbanGroundDiff, urbanGroundNor, concreteDiff, concreteNor, concreteRough,
     tunnelDiff, tunnelNor, tunnelRough, metalDiff, metalNor, metalRough, facadeTex, treeTex,
   ]
 
   return {
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
-    viaduct, truss, terrain, mountain, building, treeFoliage, kmPost, water,
+    viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
     dispose: () => {
       mats.forEach((m) => m.dispose())
       texs.forEach((t) => t.dispose())
@@ -342,23 +386,37 @@ export function buildCorridorChunk(
     // 5) Organic terrain, real photographic trees (riverside-trees.webp), and Seoul urban skyline
     if (env !== 'tunnel' && s === 2) {
       const groundY = env === 'viaduct' || env === 'bridge' ? -13 : -0.55
-      const ground = new T.Mesh(new T.PlaneGeometry(860, CHUNK_LEN + 14), mats.terrain)
+      const nearStation = course.stations.some((st) => Math.abs(midD - st.d) < 2600)
+      const isUrban = midD < 15500 || nearStation
+      const isSuburban = !isUrban && (midD < 20000 || course.stations.some((st) => Math.abs(midD - st.d) < 5500))
+
+      const ground = new T.Mesh(
+        new T.PlaneGeometry(860, CHUNK_LEN + 14),
+        isUrban ? mats.urbanGround : mats.terrain
+      )
       ground.rotation.x = -Math.PI / 2
       ground.position.set(-TRACK_SEP / 2, groundY, 0)
       ground.receiveShadow = true
       seg.add(ground)
 
-      const nearStation = course.stations.some((st) => Math.abs(midD - st.d) < 2600)
-      const isUrban = midD < 16500 || nearStation
+      // 4-lane asphalt Gyeongbu Expressway right underneath the moving highway traffic (x = 15..35m)
+      if (env !== 'bridge') {
+        const highway = new T.Mesh(new T.PlaneGeometry(20, CHUNK_LEN + 14), mats.road)
+        highway.rotation.x = -Math.PI / 2
+        highway.position.set(25.2, groundY + 0.08, 0)
+        highway.receiveShadow = true
+        seg.add(highway)
+      }
 
       if (isUrban) {
-        for (const side of [-1, 1]) {
+        // Dense Seoul/city skyline + urban street trees + distant mountain backdrop behind the city!
+        for (const side of [-1, 1] as const) {
           for (let b = 0; b < 3; b++) {
             const hSeed = Math.abs(Math.sin((chunkIndex * 7 + b * 19 + side * 3) * 12.34))
             const bh = 24 + hSeed * 54
             const bw = 15 + ((hSeed * 18) % 16)
             const bd = 16 + ((hSeed * 22) % 20)
-            const bx = side * (32 + b * 28 + hSeed * 18) - (side < 0 ? TRACK_SEP : 0)
+            const bx = side * (42 + b * 28 + hSeed * 18) - (side < 0 ? TRACK_SEP : 0)
             const bz = (b - 1) * 34 + (hSeed - 0.5) * 14
             const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mats.building)
             tower.position.set(bx, groundY + bh / 2, bz)
@@ -366,10 +424,33 @@ export function buildCorridorChunk(
             tower.receiveShadow = true
             seg.add(tower)
           }
+          // Urban street trees lining the rail corridor & expressway
+          for (let t = 0; t < 2; t++) {
+            const tSeed = Math.abs(Math.sin((chunkIndex * 11 + t * 23 + side * 7) * 8.13))
+            const tx = side * (13 + tSeed * 5) - (side < 0 ? TRACK_SEP : 0)
+            const tz = (t - 0.5) * 52
+            const th = 7.2 + tSeed * 3.5
+            const card = new T.Mesh(new T.PlaneGeometry(th * 0.9, th), mats.treeFoliage)
+            card.position.set(tx, groundY + th * 0.46, tz)
+            card.rotation.y = tSeed * Math.PI
+            seg.add(card)
+          }
+          // Distant Bukhansan/Gwanaksan mountain silhouettes behind the city skyline
+          const ridge = buildOrganicMountainStrip(side, startD, groundY, f.x, f.z, mats.mountain)
+          ridge.position.x += side * 120
+          seg.add(ridge)
         }
       } else {
-        // Real alpha-blended photographic tree groves along both embankments
+        // Natural countryside + suburban transition (scattered low-rise apartments near towns)
         for (const side of [-1, 1] as const) {
+          if (isSuburban) {
+            const hSeed = Math.abs(Math.sin((chunkIndex * 9 + side * 5) * 11.7))
+            const bh = 14 + hSeed * 22
+            const bx = side * (56 + hSeed * 45) - (side < 0 ? TRACK_SEP : 0)
+            const apt = new T.Mesh(new T.BoxGeometry(18, bh, 22), mats.building)
+            apt.position.set(bx, groundY + bh / 2, (hSeed - 0.5) * 40)
+            seg.add(apt)
+          }
           for (let t = 0; t < 5; t++) {
             const tSeed = Math.abs(Math.sin((chunkIndex * 13 + t * 29 + side * 5) * 9.17))
             const tz = (t - 2) * 23 + (tSeed - 0.5) * 8
@@ -385,8 +466,6 @@ export function buildCorridorChunk(
             card2.rotation.y = tSeed * Math.PI + Math.PI / 2
             seg.add(card2)
           }
-
-          // Continuous organic 3D mountain ridges (NO primitive cones!)
           const ridge = buildOrganicMountainStrip(side, startD, groundY, f.x, f.z, mats.mountain)
           seg.add(ridge)
         }
