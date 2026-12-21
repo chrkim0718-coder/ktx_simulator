@@ -39,6 +39,7 @@ export class KtxWorld {
   private platformZ = 0
 
   private readonly sky = new HdriSkyManager()
+  private readonly horizonGround: T.Mesh
   private readonly mats: CorridorMaterials
   private readonly chunks = new Map<number, T.Group>()
   private readonly stations = new Map<number, T.Group>()
@@ -124,6 +125,15 @@ export class KtxWorld {
     // Iconic Seoul skyline landmarks (N Seoul Tower, 63 Building, Parc1, IFC, Lotte World Tower)
     this.scene.add(buildSeoulLandmarks())
 
+    // Continuous far-horizon ground skirt following the train so chunks NEVER end abruptly against empty sky!
+    this.horizonGround = new T.Mesh(
+      new T.CircleGeometry(5500, 32),
+      new T.MeshStandardMaterial({ color: 0x627364, roughness: 0.98 })
+    )
+    this.horizonGround.rotation.x = -Math.PI / 2
+    this.horizonGround.position.y = -14.5
+    this.scene.add(this.horizonGround)
+
     this.applyLighting('day')
     this.setCameraMode('cab')
     this.resize()
@@ -200,43 +210,85 @@ export class KtxWorld {
       })
 
       if (isBus) {
-        // Detailed Korean Express Coach Bus (고속버스: rooftop AC, luggage bays, mirrors, LED route board)
-        const hull = new T.Mesh(new T.BoxGeometry(2.48, 2.85, 11.4), paintMat)
-        hull.position.y = 1.78
+        // High-Detail Korean Express Coach Bus (현대 유니버스 / 기아 그랜버드 고속버스 스타일!)
+        const busBodyMat = new T.MeshPhysicalMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.22, clearcoat: 0.92 })
+        const busBlueMat = new T.MeshPhysicalMaterial({ color: 0x1d4ed8, roughness: 0.18, metalness: 0.28, clearcoat: 0.85 })
+        const busRedMat = new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 })
+        const hull = new T.Mesh(new T.BoxGeometry(2.50, 2.86, 11.8), busBodyMat)
+        hull.position.y = 1.82
         hull.castShadow = true
         car.add(hull)
-        const goldStripe = new T.Mesh(new T.BoxGeometry(2.51, 0.24, 11.2), new T.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 }))
-        goldStripe.position.y = 1.38
-        car.add(goldStripe)
-        const band = new T.Mesh(new T.BoxGeometry(2.52, 1.15, 10.6), glassMat)
-        band.position.y = 2.24
-        car.add(band)
-        const acPod = new T.Mesh(new T.BoxGeometry(1.75, 0.34, 3.8), cargoMat)
-        acPod.position.set(0, 3.36, 0.4)
+        // Curved aerodynamic front upper brow + lower bumper skirt
+        const brow = new T.Mesh(new T.BoxGeometry(2.46, 0.42, 0.55), busBlueMat)
+        brow.position.set(0, 3.04, -5.82)
+        brow.rotation.x = 0.28
+        car.add(brow)
+        const frontBumper = new T.Mesh(new T.BoxGeometry(2.54, 0.52, 0.32), bumperMat)
+        frontBumper.position.set(0, 0.64, -5.90)
+        car.add(frontBumper)
+        // Signature KOBUS blue-red express livery sweep along sides
+        const blueBand = new T.Mesh(new T.BoxGeometry(2.53, 0.46, 11.6), busBlueMat)
+        blueBand.position.y = 1.18
+        car.add(blueBand)
+        const redAccent = new T.Mesh(new T.BoxGeometry(2.54, 0.12, 11.4), busRedMat)
+        redAccent.position.y = 1.46
+        car.add(redAccent)
+        // Panoramic tinted side & wrap-around front windows + crisp dark window pillars
+        const sideGlass = new T.Mesh(new T.BoxGeometry(2.53, 1.18, 10.6), glassMat)
+        sideGlass.position.set(0, 2.28, 0.1)
+        car.add(sideGlass)
+        const frontGlass = new T.Mesh(new T.BoxGeometry(2.38, 1.48, 0.10), glassMat)
+        frontGlass.position.set(0, 2.18, -5.90)
+        frontGlass.rotation.x = 0.12
+        car.add(frontGlass)
+        for (let pz = -4.2; pz <= 4.4; pz += 1.72) {
+          const pillar = new T.Mesh(new T.BoxGeometry(2.55, 1.18, 0.12), bumperMat)
+          pillar.position.set(0, 2.28, pz)
+          car.add(pillar)
+        }
+        // Underfloor luggage bay seam dividers
+        for (let lz = -2.0; lz <= 2.0; lz += 1.35) {
+          const seam = new T.Mesh(new T.BoxGeometry(2.54, 0.72, 0.04), bumperMat)
+          seam.position.set(0, 0.78, lz)
+          car.add(seam)
+        }
+        // Sculpted aerodynamic rooftop A/C condenser unit + amber LED route board + license plate
+        const acPod = new T.Mesh(new T.BoxGeometry(1.82, 0.34, 4.4), cargoMat)
+        acPod.position.set(0, 3.40, 0.3)
         car.add(acPod)
-        const destLed = new T.Mesh(new T.BoxGeometry(1.3, 0.22, 0.06), busDestMat)
-        destLed.position.set(0, 2.95, -5.72)
+        const destLed = new T.Mesh(new T.BoxGeometry(1.42, 0.24, 0.06), busDestMat)
+        destLed.position.set(0, 2.94, -5.94)
         car.add(destLed)
-        for (const sx of [-1.36, 1.36]) {
-          const mirror = new T.Mesh(new T.BoxGeometry(0.14, 0.36, 0.16), bumperMat)
-          mirror.position.set(sx, 2.25, -5.65)
+        const busPlate = new T.Mesh(new T.BoxGeometry(0.54, 0.14, 0.05), plateMat)
+        busPlate.position.set(0, 0.54, -6.07)
+        car.add(busPlate)
+        // Long-arm express coach mirrors
+        for (const sx of [-1.42, 1.42]) {
+          const arm = new T.Mesh(new T.BoxGeometry(0.32, 0.06, 0.08), bumperMat)
+          arm.position.set(sx * 0.92, 2.48, -5.92)
+          car.add(arm)
+          const mirror = new T.Mesh(new T.BoxGeometry(0.14, 0.44, 0.16), bumperMat)
+          mirror.position.set(sx, 2.28, -5.98)
           car.add(mirror)
         }
-        const hl = new T.Mesh(new T.BoxGeometry(2.1, 0.22, 0.08), headMat)
-        hl.position.set(0, 0.92, -5.72)
-        car.add(hl)
-        const tl = new T.Mesh(new T.BoxGeometry(2.1, 0.24, 0.08), tailMat)
-        tl.position.set(0, 1.05, 5.72)
-        car.add(tl)
-        for (const wz of [-3.6, 3.2]) {
-          for (const wx of [-1.18, 1.18]) {
-            const tire = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 0.28, 14), tireMat)
+        // Twin front LED headlamps + rear vertical taillight clusters
+        for (const lx of [-0.92, 0.92]) {
+          const hl = new T.Mesh(new T.BoxGeometry(0.46, 0.20, 0.08), headMat)
+          hl.position.set(lx, 0.86, -5.95)
+          car.add(hl)
+          const tl = new T.Mesh(new T.BoxGeometry(0.24, 0.62, 0.08), tailMat)
+          tl.position.set(lx * 1.05, 1.15, 5.92)
+          car.add(tl)
+        }
+        for (const wz of [-3.75, 3.35]) {
+          for (const wx of [-1.20, 1.20]) {
+            const tire = new T.Mesh(new T.CylinderGeometry(0.52, 0.52, 0.30, 14), tireMat)
             tire.rotation.z = Math.PI / 2
-            tire.position.set(wx, 0.5, wz)
+            tire.position.set(wx, 0.52, wz)
             car.add(tire)
-            const rim = new T.Mesh(new T.CylinderGeometry(0.28, 0.28, 0.29, 10), rimMat)
+            const rim = new T.Mesh(new T.CylinderGeometry(0.30, 0.30, 0.31, 10), rimMat)
             rim.rotation.z = Math.PI / 2
-            rim.position.set(wx, 0.5, wz)
+            rim.position.set(wx, 0.52, wz)
             car.add(rim)
           }
         }
@@ -468,8 +520,9 @@ export class KtxWorld {
       inTunnel
     )
 
-    // Keep real-time sun shadow frustum centered on the front of the train
+    // Keep real-time sun shadow frustum & far-horizon ground centered on the front of the train
     const leadPos = this.train.cars[0].position
+    this.horizonGround.position.set(leadPos.x, leadPos.y - 14.5, leadPos.z)
     const p = SKY_PALETTES[this.timePreset]
     this.sunTarget.position.copy(leadPos)
     this.sunLight.position.set(
@@ -622,11 +675,11 @@ export class KtxWorld {
       this.camera.lookAt(leadCar.position.x, leadCar.position.y + 2.1, leadCar.position.z)
       return
     } else if (this.cameraMode === 'drone') {
-      // Distant 360° continuously orbiting aerial drone chase camera following the full 201m KTX-Sancheon
+      // Distant 360° continuously orbiting aerial drone chase camera soaring cleanly above city skyscrapers
       const midCar = this.train.cars[4]
       const angle = nowSec * 0.18 + this.lookYaw * 1.6
-      const radius = 95
-      const height = clamp(46 + Math.sin(nowSec * 0.25) * 8 + this.lookPitch * 45, 16, 110)
+      const radius = 88
+      const height = clamp(76 + Math.sin(nowSec * 0.25) * 8 + this.lookPitch * 45, 22, 130)
       localPos.set(Math.sin(angle) * radius, height, -Math.cos(angle) * radius)
       localTarget.set(0, 2.5, 0)
       midCar.localToWorld(localPos)

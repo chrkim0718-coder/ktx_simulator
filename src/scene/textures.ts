@@ -292,3 +292,54 @@ export function createMountainSurfaceTexture(): T.CanvasTexture {
 
   return toTexture(c, 12, 4)
 }
+
+/** Realistic Korean urban city block ground texture (sidewalks, cross-streets, crosswalks, neighborhood green parks) */
+export function createUrbanCityGroundTexture(): T.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 512)
+  // Bright natural concrete sidewalk & urban plaza base (never muddy black!)
+  ctx.fillStyle = '#aeb6bf'
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Paved city block pads & subtle tile grid
+  for (let y = 0; y < 512; y += 128) {
+    for (let x = 0; x < 512; x += 128) {
+      const isPark = ((x / 128) + (y / 128)) % 3 === 1
+      ctx.fillStyle = isPark ? '#6b8c5a' : '#bcc3cc'
+      ctx.fillRect(x + 12, y + 12, 104, 104)
+      ctx.strokeStyle = '#9aa3ae'
+      ctx.lineWidth = 2
+      ctx.strokeRect(x + 12, y + 12, 104, 104)
+      if (isPark) {
+        // Park walkway cross
+        ctx.fillStyle = '#cbd2da'
+        ctx.fillRect(x + 56, y + 12, 16, 104)
+        ctx.fillRect(x + 12, y + 56, 104, 16)
+      }
+    }
+  }
+
+  // Secondary city asphalt streets running between blocks
+  ctx.fillStyle = '#47505c'
+  for (let p = 0; p < 512; p += 128) {
+    ctx.fillRect(p - 10, 0, 20, 512)
+    ctx.fillRect(0, p - 10, 512, 20)
+  }
+  // Crisp white lane markings & pedestrian crosswalk stripes
+  ctx.fillStyle = '#e2e8f0'
+  for (let p = 0; p < 512; p += 128) {
+    for (let k = 16; k < 512; k += 32) {
+      ctx.fillRect(p - 1, k, 2, 12)
+      ctx.fillRect(k, p - 1, 12, 2)
+    }
+  }
+
+  // Subtle realistic concrete grain
+  for (let i = 0; i < 3500; i++) {
+    const x = (i * 83) % 512
+    const y = (i * 157) % 512
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(30,41,59,0.06)'
+    ctx.fillRect(x, y, 2, 2)
+  }
+
+  return toTexture(c, 16, 4)
+}

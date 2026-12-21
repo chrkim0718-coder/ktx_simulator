@@ -1,7 +1,12 @@
 import * as T from 'three'
 import type { Course } from '../course.ts'
 import type { EnvType } from '../lines.ts'
-import { createMountainSurfaceTexture, createTerrainTexture, createTrackSlabTexture } from './textures.ts'
+import {
+  createMountainSurfaceTexture,
+  createTerrainTexture,
+  createTrackSlabTexture,
+  createUrbanCityGroundTexture,
+} from './textures.ts'
 
 export const CHUNK_LEN = 120
 const TRACK_SEP = 4.8
@@ -24,7 +29,10 @@ export interface CorridorMaterials {
   mountain: T.MeshStandardMaterial
   farMountain: T.MeshStandardMaterial
   building: T.MeshStandardMaterial
+  buildingOffice: T.MeshStandardMaterial
+  buildingStone: T.MeshStandardMaterial
   buildingRoof: T.MeshStandardMaterial
+  grassStrip: T.MeshStandardMaterial
   treeFoliage: T.MeshStandardMaterial
   kmPost: T.MeshBasicMaterial
   road: T.MeshStandardMaterial
@@ -98,7 +106,7 @@ export function createCorridorMaterials(): CorridorMaterials {
   const metalRough = loadTex('/materials/metal_plate_02_Rough.webp', 2, 2, false)
 
   const facadeTex = loadTex('/art/facades.webp', 1, 1, true)
-  const urbanGroundDiff = loadTex('/materials/concrete_floor_03_Diffuse.webp', 14, 4, true)
+  const urbanGroundDiff = createUrbanCityGroundTexture()
   const urbanGroundNor = loadTex('/materials/concrete_floor_03_nor_gl.webp', 14, 4, false)
   const treeTex = loadTex('/art/riverside-trees.webp', 1, 1, true)
   treeTex.wrapS = T.ClampToEdgeWrapping
@@ -157,7 +165,7 @@ export function createCorridorMaterials(): CorridorMaterials {
     roughness: 0.36,
   })
   const terrain = new T.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 })
-  const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, color: 0x525b66, roughness: 0.94 })
+  const urbanGround = new T.MeshStandardMaterial({ map: urbanGroundDiff, normalMap: urbanGroundNor, normalScale: new T.Vector2(0.25, 0.25), color: 0xdce2e8, roughness: 0.9 })
   // High-detail textured & slope/elevation vertex-colored Korean mountain range material
   const mountain = new T.MeshStandardMaterial({
     map: mountainTex,
@@ -176,8 +184,11 @@ export function createCorridorMaterials(): CorridorMaterials {
     metalness: 0.0,
     flatShading: false,
   })
-  const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.48, metalness: 0.18 })
-  const buildingRoof = new T.MeshStandardMaterial({ map: concreteDiff, color: 0x646e7a, roughness: 0.9 })
+  const building = new T.MeshStandardMaterial({ map: facadeTex, color: 0xf4eee4, roughness: 0.48, metalness: 0.14 })
+  const buildingOffice = new T.MeshStandardMaterial({ map: facadeTex, color: 0xb8d0e8, roughness: 0.26, metalness: 0.42 })
+  const buildingStone = new T.MeshStandardMaterial({ map: facadeTex, color: 0xd6dce2, roughness: 0.54, metalness: 0.12 })
+  const buildingRoof = new T.MeshStandardMaterial({ map: concreteDiff, color: 0x8a94a0, roughness: 0.9 })
+  const grassStrip = new T.MeshStandardMaterial({ map: terrainTex, color: 0x95b884, roughness: 0.95 })
   // Real photographic alpha-blended tree foliage reused from seoul-line2
   const treeFoliage = new T.MeshStandardMaterial({
     map: treeTex,
@@ -192,7 +203,7 @@ export function createCorridorMaterials(): CorridorMaterials {
 
   const mats = [
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
-    viaduct, truss, terrain, urbanGround, mountain, farMountain, building, buildingRoof, treeFoliage, kmPost, road, water,
+    viaduct, truss, terrain, urbanGround, mountain, farMountain, building, buildingOffice, buildingStone, buildingRoof, grassStrip, treeFoliage, kmPost, road, water,
   ]
   const texs = [
     slabTex, terrainTex, mountainTex, roadTex, urbanGroundDiff, urbanGroundNor, concreteDiff, concreteNor, concreteRough,
@@ -201,7 +212,7 @@ export function createCorridorMaterials(): CorridorMaterials {
 
   return {
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
-    viaduct, truss, terrain, urbanGround, mountain, farMountain, building, buildingRoof, treeFoliage, kmPost, road, water,
+    viaduct, truss, terrain, urbanGround, mountain, farMountain, building, buildingOffice, buildingStone, buildingRoof, grassStrip, treeFoliage, kmPost, road, water,
     dispose: () => {
       mats.forEach((m) => m.dispose())
       texs.forEach((t) => t.dispose())
@@ -377,7 +388,11 @@ export function buildCorridorChunk(
   const mastArmGeo = new T.BoxGeometry(11.0, 0.16, 0.16)
   const cantileverGeo = new T.BoxGeometry(1.6, 0.08, 0.08)
   const highwaySegGeo = new T.PlaneGeometry(20, SUB_LEN + 2.2)
-  const bldgMats = [mats.building, mats.building, mats.buildingRoof, mats.buildingRoof, mats.building, mats.building]
+  const bldgMatsApt = [mats.building, mats.building, mats.buildingRoof, mats.buildingRoof, mats.building, mats.building]
+  const bldgMatsOffice = [mats.buildingOffice, mats.buildingOffice, mats.buildingRoof, mats.buildingRoof, mats.buildingOffice, mats.buildingOffice]
+  const bldgMatsStone = [mats.buildingStone, mats.buildingStone, mats.buildingRoof, mats.buildingRoof, mats.buildingStone, mats.buildingStone]
+  const bldgPalettes = [bldgMatsApt, bldgMatsOffice, bldgMatsStone]
+  const bldgMats = bldgMatsApt
 
   const euler = new T.Euler(0, 0, 0, 'YXZ')
 
@@ -542,7 +557,16 @@ export function buildCorridorChunk(
       seg.add(ground)
 
       if (isUrban) {
-        // Dense Seoul/city skyline with proper concrete rooftops + lush street/park trees + multi-layered Bukhansan/Gwanaksan mountains
+        // Landscaped green grass medians lining both sides of the rail corridor so urban trees stand on grass, not bare concrete!
+        for (const gx of [-TRACK_SEP - 11, 10.2, 39.5]) {
+          const gStrip = new T.Mesh(new T.PlaneGeometry(8.5, CHUNK_LEN + 18), mats.grassStrip)
+          gStrip.rotation.x = -Math.PI / 2
+          gStrip.position.set(gx, groundY + 0.04, 0)
+          gStrip.receiveShadow = true
+          seg.add(gStrip)
+        }
+
+        // Dense Seoul/city skyline with 3 distinct Korean building palettes, concrete rooftops + rooftop penthouses (옥탑방)
         for (const side of [-1, 1] as const) {
           for (let b = 0; b < 5; b++) {
             const hSeed = Math.abs(Math.sin((chunkIndex * 7 + b * 19 + side * 3) * 12.34))
@@ -551,16 +575,21 @@ export function buildCorridorChunk(
             const bd = 18 + ((hSeed * 22) % 20)
             const bx = side * (44 + b * 26 + hSeed * 16) - (side < 0 ? TRACK_SEP : 0)
             const bz = ((b % 3) - 1) * 38 + (hSeed - 0.5) * 14
-            const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), bldgMats)
+            const pal = bldgPalettes[(chunkIndex + b + (side > 0 ? 1 : 0)) % bldgPalettes.length]
+            const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), pal)
             tower.position.set(bx, groundY + bh / 2, bz)
             tower.castShadow = true
             tower.receiveShadow = true
             seg.add(tower)
+            // Rooftop mechanical penthouse / stair core (옥탑방)
+            const pent = new T.Mesh(new T.BoxGeometry(bw * 0.36, 3.2, bd * 0.34), mats.buildingRoof)
+            pent.position.set(bx, groundY + bh + 1.6, bz)
+            seg.add(pent)
           }
-          // Crossed-card urban street & embankment trees lining the rail corridor & expressway
+          // Crossed-card urban street & embankment trees rooted in the green grass medians!
           for (let t = 0; t < 4; t++) {
             const tSeed = Math.abs(Math.sin((chunkIndex * 11 + t * 23 + side * 7) * 8.13))
-            const tx = side * (12 + tSeed * 20) - (side < 0 ? TRACK_SEP : 0)
+            const tx = side > 0 ? (t % 2 === 0 ? 10.2 : 39.5) + (tSeed - 0.5) * 3.5 : -TRACK_SEP - 11 + (tSeed - 0.5) * 4.5
             const tz = ((t / 4) - 0.5) * CHUNK_LEN + (tSeed - 0.5) * 12
             const th = 7.4 + tSeed * 4.2
             const tw = th * 0.92
