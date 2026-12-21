@@ -385,10 +385,10 @@ export class KtxWorld {
     const swayX = Math.sin(nowSec * (3.1 + vAmp * 5)) * 0.011 * vAmp
 
     if (this.cameraMode === 'cab') {
-      localPos.set(swayX, spec.floorHeight + 1.68 + bobY, -spec.powerCarLength / 2 + 4.42)
+      localPos.set(swayX, spec.floorHeight + 1.60 + bobY, -spec.powerCarLength / 2 + 4.62)
       localTarget.set(
         Math.sin(this.lookYaw) * 20,
-        spec.floorHeight + 1.25 + Math.sin(this.lookPitch) * 10,
+        spec.floorHeight + 1.18 + Math.sin(this.lookPitch) * 10,
         -spec.powerCarLength / 2 - 42
       )
       leadCar.localToWorld(localPos)
@@ -421,14 +421,15 @@ export class KtxWorld {
       coach1.localToWorld(localPos)
       coach1.localToWorld(localTarget)
     } else {
-      const orbit = 0.52 + this.lookYaw
-      const dist = 32
+      // Dramatic railfan 3/4 exterior angle showcasing sculpted lofted KTX-Sancheon nose & livery
+      const orbit = 0.56 + this.lookYaw
+      const dist = 21
       localPos.set(
         Math.sin(orbit) * dist,
-        8.5 + this.lookPitch * 10,
+        4.6 + this.lookPitch * 8,
         -spec.powerCarLength / 2 - Math.cos(orbit) * dist
       )
-      localTarget.set(0, 2.2, 4)
+      localTarget.set(0, 2.2, -2)
       leadCar.localToWorld(localPos)
       leadCar.localToWorld(localTarget)
     }

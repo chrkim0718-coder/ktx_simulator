@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { Course } from '../course.ts'
 import { carCenterOffsets, KTX_SANCHEON, type KtxTrainSpec } from './fleet.ts'
 import { formatClock } from '../lines.ts'
+import { buildKtxCabInterior } from './ktx-cab.ts'
+import { buildKtxCabinInterior } from './ktx-interior.ts'
 
 export interface CabLiveState {
   speedKmh: number
@@ -22,13 +24,85 @@ export interface KtxTrainModel {
   headlightR: T.SpotLight
   cabInterior: T.Group
   setCabMode: (inCab: boolean) => void
-  update: (
-    course: Course,
-    position: number,
-    live: CabLiveState,
-    inTunnel: boolean
-  ) => void
+  update: (course: Course, position: number, live: CabLiveState, inTunnel: boolean) => void
   dispose: () => void
+}
+
+/** Smooth rounded-shoulder KTX-Sancheon aerodynamic fuselage cross-section */
+function createFuselageGeo(W: number, H: number, F: number, length: number): T.ExtrudeGeometry {
+  const hw = W / 2
+  const bodyH = H - F
+  const shape = new T.Shape()
+  shape.moveTo(-hw * 0.92, 0)
+  shape.lineTo(hw * 0.92, 0)
+  shape.quadraticCurveTo(hw, 0.14, hw, 0.42) // lower skirt tumblehome
+  shape.lineTo(hw, bodyH - 0.46)
+  shape.quadraticCurveTo(hw, bodyH - 0.08, hw * 0.62, bodyH) // rounded roof shoulder
+  shape.lineTo(-hw * 0.62, bodyH)
+  shape.quadraticCurveTo(-hw, bodyH - 0.08, -hw, bodyH - 0.46)
+  shape.lineTo(-hw, 0.42)
+  shape.quadraticCurveTo(-hw, 0.14, -hw * 0.92, 0)
+  shape.closePath()
+
+  const geo = new T.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false, curveSegments: 8 })
+  geo.translate(0, F, -length / 2)
+  return geo
+}
+
+/** True multi-station lofted 3D aerodynamic KTX-Sancheon shark/duckbill nose hull */
+function createLoftedKtxNose(W: number, H: number, F: number, noseLen: number): T.BufferGeometry {
+  const stations = 14
+  const ringPts = 16
+  const bodyH = H - F
+  const hw = W / 2
+
+  const positions: number[] = []
+  const indices: number[] = []
+
+  for (let s = 0; s <= stations; s++) {
+    const t = s / stations // 0 = rear bulkhead joining cab, 1 = sleek pointed tip
+    const z = -t * noseLen
+
+    // Width tapers smoothly (clamped >= 0 to prevent NaN vertices at nose tip t=1)
+    const scaleX = Math.pow(Math.max(0, 1 - t * t), 0.62) * (1 - 0.18 * t) + 0.04 * (1 - t)
+    // Top roof drops sharply through windshield zone (t=0..0.42) then glides smoothly to snout
+    const topH =
+      t < 0.42
+        ? bodyH * (1 - 0.56 * Math.pow(t / 0.42, 1.35))
+        : bodyH * 0.44 * Math.pow(Math.max(0, 1 - (t - 0.42) / 0.58), 0.72)
+    // Lower skirt rises slightly at the aerodynamic cowcatcher nose tip
+    const botY = F + 0.16 * Math.pow(t, 2.2)
+
+    for (let r = 0; r < ringPts; r++) {
+      const ang = (r / ringPts) * Math.PI * 2 // 0 = right, PI/2 = top, PI = left, 3PI/2 = bottom
+      const ca = Math.cos(ang)
+      const sa = Math.sin(ang)
+      // Superellipse cross-section for sleek modern high-speed rail curvature
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 0.75) * hw * Math.max(0.05, scaleX)
+      const sy =
+        sa >= 0
+          ? botY + Math.max(0.12, topH) * (0.45 + 0.55 * Math.pow(sa, 0.78))
+          : botY + Math.max(0.12, topH) * (0.45 - 0.45 * Math.pow(-sa, 0.85))
+      positions.push(sx, sy, z)
+    }
+  }
+
+  for (let s = 0; s < stations; s++) {
+    for (let r = 0; r < ringPts; r++) {
+      const rn = (r + 1) % ringPts
+      const a = s * ringPts + r
+      const b = s * ringPts + rn
+      const c = (s + 1) * ringPts + rn
+      const d = (s + 1) * ringPts + r
+      indices.push(a, d, b, b, d, c)
+    }
+  }
+
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
 }
 
 function makeBulkheadDisplayTexture(): T.CanvasTexture {
@@ -47,6 +121,25 @@ function makeBulkheadDisplayTexture(): T.CanvasTexture {
   ctx.fillStyle = '#fef08a'
   ctx.font = 'bold 24px monospace'
   ctx.fillText('경부고속선 · 300 km/h', 24, 76)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function makeLiverySideTexture(carLabel: string): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 128
+  const ctx = c.getContext('2d')!
+  ctx.clearRect(0, 0, 512, 128)
+  ctx.fillStyle = '#0052a4'
+  ctx.font = 'italic bold 54px -apple-system, BlinkMacSystemFont, sans-serif'
+  ctx.fillText('KTX-산천', 16, 72)
+  ctx.fillStyle = '#0284c7'
+  ctx.font = 'bold 24px monospace'
+  ctx.fillText(carLabel, 286, 72)
+  ctx.fillStyle = '#0052a4'
+  ctx.fillRect(16, 86, 460, 8)
   const tex = new T.CanvasTexture(c)
   tex.colorSpace = T.SRGBColorSpace
   return tex
@@ -75,11 +168,10 @@ class LiveCabDisplay {
     const w = this.canvas.width
     const h = this.canvas.height
 
-    // Sleek dark sapphire cockpit glass panel
     ctx.fillStyle = '#06101e'
     ctx.fillRect(0, 0, w, h)
 
-    // --- LEFT PANEL: Live TVM-430 Cab Signal ---
+    // LEFT: TVM-430
     ctx.strokeStyle = '#1e3a5f'
     ctx.lineWidth = 3
     ctx.strokeRect(12, 12, 224, 196)
@@ -94,7 +186,6 @@ class LiveCabDisplay {
     ctx.fillStyle = over ? '#450a0a' : '#052e16'
     ctx.fillRect(28, 60, 192, 66)
     ctx.strokeStyle = over ? '#ef4444' : warn ? '#f59e0b' : '#22c55e'
-    ctx.lineWidth = 3
     ctx.strokeRect(28, 60, 192, 66)
     ctx.fillStyle = over ? '#fca5a5' : warn ? '#fcd34d' : '#4ade80'
     ctx.font = 'bold 46px monospace'
@@ -108,25 +199,21 @@ class LiveCabDisplay {
     ctx.fillStyle = '#38bdf8'
     ctx.fillText(`TIME: ${formatClock(s.elapsedSec)}`, 30, 186)
 
-    // --- CENTER PANEL: Live Analog + Digital 350 km/h Speedometer ---
+    // CENTER: Analog + Digital Speedometer
     ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 3
     ctx.strokeRect(250, 12, 268, 196)
-
     const cx = 384
     const cy = 122
     const r = 74
     const startA = Math.PI * 0.78
     const endA = Math.PI * 2.22
 
-    // Background scale arc
     ctx.beginPath()
     ctx.arc(cx, cy, r, startA, endA)
     ctx.strokeStyle = '#1e293b'
     ctx.lineWidth = 10
     ctx.stroke()
 
-    // Permitted speed green arc
     const permFrac = Math.min(1, s.permittedKmh / 350)
     ctx.beginPath()
     ctx.arc(cx, cy, r, startA, startA + (endA - startA) * permFrac)
@@ -134,7 +221,6 @@ class LiveCabDisplay {
     ctx.lineWidth = 10
     ctx.stroke()
 
-    // Live speed glowing cyan/red arc
     const vFrac = Math.min(1, s.speedKmh / 350)
     const curA = startA + (endA - startA) * vFrac
     ctx.beginPath()
@@ -143,7 +229,6 @@ class LiveCabDisplay {
     ctx.lineWidth = 10
     ctx.stroke()
 
-    // Analog needle
     ctx.beginPath()
     ctx.moveTo(cx, cy)
     ctx.lineTo(cx + Math.cos(curA) * (r - 12), cy + Math.sin(curA) * (r - 12))
@@ -151,7 +236,6 @@ class LiveCabDisplay {
     ctx.lineWidth = 3
     ctx.stroke()
 
-    // Digital readout
     ctx.fillStyle = '#ffffff'
     ctx.font = 'bold 42px monospace'
     ctx.textAlign = 'center'
@@ -160,10 +244,9 @@ class LiveCabDisplay {
     ctx.font = 'bold 14px monospace'
     ctx.fillText('km/h', cx, cy + 34)
 
-    // --- RIGHT PANEL: Live TCMS Traction / Brake Bar ---
+    // RIGHT: TCMS
     ctx.textAlign = 'left'
     ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 3
     ctx.strokeRect(532, 12, 224, 196)
     ctx.fillStyle = '#0a254d'
     ctx.fillRect(535, 15, 218, 30)
@@ -171,13 +254,11 @@ class LiveCabDisplay {
     ctx.font = 'bold 16px monospace'
     ctx.fillText('TCMS · KTX-110000', 550, 35)
 
-    // 10-car health blocks
     for (let i = 0; i < 10; i++) {
       ctx.fillStyle = i === 0 || i === 9 ? '#38bdf8' : '#22c55e'
       ctx.fillRect(546 + i * 20, 62, 16, 22)
     }
 
-    // Live notch power/brake meter
     ctx.fillStyle = '#94a3b8'
     ctx.font = 'bold 15px monospace'
     const nLabel = s.notch === -8 ? 'EB' : s.notch < 0 ? `B${-s.notch}` : s.notch > 0 ? `P${s.notch}` : 'N'
@@ -196,7 +277,6 @@ class LiveCabDisplay {
     ctx.fillStyle = '#cbd5e1'
     ctx.font = '14px monospace'
     ctx.fillText('25kV AC · 8,800 kW', 548, 184)
-
     this.texture.needsUpdate = true
   }
 
@@ -205,15 +285,53 @@ class LiveCabDisplay {
   }
 }
 
+function addDetailedBogie(parent: T.Group, z: number, darkMat: T.Material, wheelMat: T.Material, steelMat: T.Material) {
+  const bogie = new T.Group()
+  bogie.position.set(0, 0, z)
+
+  // Bogie H-frame sidebeams + secondary air-spring bolster
+  for (const sx of [-0.95, 0.95]) {
+    const beam = new T.Mesh(new T.BoxGeometry(0.16, 0.24, 3.0), darkMat)
+    beam.position.set(sx, 0.56, 0)
+    bogie.add(beam)
+    // Primary coil spring housings
+    for (const wz of [-1.05, 1.05]) {
+      const spring = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, 0.26, 8), steelMat)
+      spring.position.set(sx, 0.54, wz)
+      bogie.add(spring)
+    }
+  }
+  const bolster = new T.Mesh(new T.BoxGeometry(2.1, 0.28, 0.65), darkMat)
+  bolster.position.set(0, 0.68, 0)
+  bogie.add(bolster)
+
+  // Axles + flanged wheels + brake discs
+  for (const wz of [-1.05, 1.05]) {
+    const axle = new T.Mesh(new T.CylinderGeometry(0.08, 0.08, 1.65, 10), darkMat)
+    axle.rotation.z = Math.PI / 2
+    axle.position.set(0, 0.46, wz)
+    bogie.add(axle)
+
+    for (const wx of [-0.75, 0.75]) {
+      const wheel = new T.Mesh(new T.CylinderGeometry(0.45, 0.45, 0.14, 20), wheelMat)
+      wheel.rotation.z = Math.PI / 2
+      wheel.position.set(wx, 0.45, wz)
+      bogie.add(wheel)
+    }
+  }
+  parent.add(bogie)
+}
+
 function makePowerCar(
   spec: KtxTrainSpec,
   isFront: boolean,
-  cabDisplayTex: T.CanvasTexture
+  cabDisplayTex: T.CanvasTexture,
+  liveryTex: T.CanvasTexture
 ): {
   group: T.Group
   handle: T.Object3D
   cabInterior: T.Group
-  extWindshield: T.Mesh
+  extShell: T.Group
   wipers: T.Object3D[]
 } {
   const g = new T.Group()
@@ -225,200 +343,155 @@ function makePowerCar(
 
   const bodyMat = new T.MeshPhysicalMaterial({
     color: c.body,
-    roughness: 0.18,
-    metalness: 0.15,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.12,
+    roughness: 0.14,
+    metalness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
   })
   const blueMat = new T.MeshPhysicalMaterial({
     color: c.blueStripe,
-    roughness: 0.22,
-    metalness: 0.2,
-    clearcoat: 0.8,
+    roughness: 0.18,
+    metalness: 0.22,
+    clearcoat: 0.9,
   })
-  const darkMat = new T.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.55, metalness: 0.45 })
-  const roofMat = new T.MeshStandardMaterial({ color: 0xd0d8e2, roughness: 0.35, metalness: 0.35 })
+  const navyMat = new T.MeshPhysicalMaterial({ color: 0x0a254d, roughness: 0.22, metalness: 0.3, clearcoat: 0.8 })
+  const darkMat = new T.MeshStandardMaterial({ color: 0x222a35, roughness: 0.55, metalness: 0.5 })
+  const wheelMat = new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.22 })
+  const steelMat = new T.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.3 })
   const glassMat = new T.MeshPhysicalMaterial({
-    color: 0x10243d,
-    roughness: 0.06,
-    metalness: 0.15,
-    transmission: 0.35,
-    transparent: true,
-    opacity: 0.52,
+    color: 0x0b192c,
+    roughness: 0.05,
+    metalness: 0.25,
     clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.82,
   })
 
-  const cabZoneLen = 5.8
-  const bodyLen = L - cabZoneLen
-  const bodyZ = cabZoneLen / 2
-  const bodyMesh = new T.Mesh(new T.BoxGeometry(W, H - F, bodyLen), bodyMat)
-  bodyMesh.position.set(0, F + (H - F) / 2, bodyZ)
+  // Rear curved fuselage section (behind nose/cab at z = -L/2 + 6.4)
+  const noseLen = 6.4
+  const bodyLen = L - noseLen
+  const bodyZ = noseLen / 2
+  const bodyMesh = new T.Mesh(createFuselageGeo(W, H, F, bodyLen), bodyMat)
+  bodyMesh.position.z = bodyZ
   bodyMesh.castShadow = true
   bodyMesh.receiveShadow = true
   g.add(bodyMesh)
 
-  const stripe = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.55, bodyLen + 0.1), blueMat)
-  stripe.position.set(0, F + 0.42, bodyZ)
-  g.add(stripe)
+  // Dynamic Korail blue lower swoosh & navy accent band along power car sides
+  for (const side of [-1, 1]) {
+    const stripe = new T.Mesh(new T.BoxGeometry(0.04, 0.56, bodyLen - 0.1), blueMat)
+    stripe.position.set(side * (W / 2 + 0.005), F + 0.44, bodyZ)
+    g.add(stripe)
+    const accent = new T.Mesh(new T.BoxGeometry(0.04, 0.14, bodyLen - 0.1), navyMat)
+    accent.position.set(side * (W / 2 + 0.006), F + 0.78, bodyZ)
+    g.add(accent)
 
-  const roof = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.22, bodyLen * 0.96), roofMat)
-  roof.position.set(0, H + 0.1, bodyZ)
-  g.add(roof)
+    // Side ventilation grilles near power transformers
+    const grille = new T.Mesh(new T.BoxGeometry(0.05, 0.78, 3.8), darkMat)
+    grille.position.set(side * (W / 2 + 0.004), F + 1.56, bodyZ + 2.2)
+    g.add(grille)
 
-  const under = new T.Mesh(new T.BoxGeometry(W * 0.84, 0.52, L * 0.82), darkMat)
-  under.position.set(0, F - 0.3, 0.6)
-  g.add(under)
-
-  const wheelMat = new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.82, roughness: 0.25 })
-  for (const bz of [-L * 0.26, L * 0.32]) {
-    const bogie = new T.Mesh(new T.BoxGeometry(2.1, 0.44, 3.1), darkMat)
-    bogie.position.set(0, 0.52, bz)
-    g.add(bogie)
-    for (const wz of [-0.95, 0.95]) {
-      for (const wx of [-0.75, 0.75]) {
-        const wheel = new T.Mesh(new T.CylinderGeometry(0.44, 0.44, 0.14, 16), wheelMat)
-        wheel.rotation.z = Math.PI / 2
-        wheel.position.set(wx, 0.44, bz + wz)
-        g.add(wheel)
-      }
-    }
+    // Crisp "KTX-산천" livery decal
+    const decal = new T.Mesh(
+      new T.PlaneGeometry(4.2, 1.05),
+      new T.MeshBasicMaterial({ map: liveryTex, transparent: true })
+    )
+    decal.position.set(side * (W / 2 + 0.02), F + 1.48, bodyZ - 3.6)
+    decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
+    g.add(decal)
   }
 
-  // Smooth extruded aerodynamic KTX-Sancheon bullet nose
-  const noseShape = new T.Shape()
-  noseShape.moveTo(0, 0)
-  noseShape.lineTo(5.8, 0.08)
-  noseShape.quadraticCurveTo(5.65, 0.52, 4.4, 0.78)
-  noseShape.quadraticCurveTo(3.2, 0.96, 2.0, 1.04)
-  noseShape.lineTo(0, 1.04)
-  noseShape.closePath()
-  const noseGeo = new T.ExtrudeGeometry(noseShape, {
-    depth: W * 0.92,
-    bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.12,
-    bevelSegments: 4,
-  })
-  noseGeo.rotateY(Math.PI / 2)
-  noseGeo.translate(-(W * 0.92) / 2, F - 0.12, -L / 2 + 5.8)
-  const smoothNose = new T.Mesh(noseGeo, bodyMat)
-  smoothNose.castShadow = true
-  g.add(smoothNose)
+  // Underframe skirt + detailed twin bogies
+  const under = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.48, L * 0.78), darkMat)
+  under.position.set(0, F - 0.26, 0.8)
+  g.add(under)
+  addDetailedBogie(g, -L * 0.24, darkMat, wheelMat, steelMat)
+  addDetailedBogie(g, L * 0.30, darkMat, wheelMat, steelMat)
 
-  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.96, 0.34, 4.8), blueMat)
-  noseStripe.position.set(0, F + 0.24, -L / 2 + 3.2)
-  g.add(noseStripe)
+  // Exterior aerodynamic lofted nose + wrap-around cockpit glass (hidden ONLY when camera is inside cab)
+  const extShell = new T.Group()
+  const noseHull = new T.Mesh(createLoftedKtxNose(W, H, F, noseLen), bodyMat)
+  noseHull.position.z = -L / 2 + noseLen
+  noseHull.castShadow = true
+  extShell.add(noseHull)
 
-  const cabRoof = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.24, 2.6), bodyMat)
-  cabRoof.position.set(0, H - 0.06, -L / 2 + 4.55)
-  g.add(cabRoof)
+  // Sleek wrap-around smoked cockpit windshield on exterior nose
+  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.78, 1.15, 2.25), glassMat)
+  extGlass.position.set(0, F + 1.56, -L / 2 + 4.35)
+  extGlass.rotation.x = 0.48
+  extShell.add(extGlass)
 
-  const extWindshield = new T.Mesh(new T.BoxGeometry(W * 0.86, 1.48, 0.1), glassMat)
-  extWindshield.position.set(0, F + 1.56, -L / 2 + 3.35)
-  extWindshield.rotation.x = 0.66
-  g.add(extWindshield)
+  // Korail blue nose side swoosh
+  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.32, 4.4), blueMat)
+  noseStripe.position.set(0, F + 0.38, -L / 2 + 3.8)
+  extShell.add(noseStripe)
 
-  // Bright LED Headlights / Taillights (blooms subtly!)
+  // Recessed dual LED headlight pods + chrome bezels + red marker lights
   const lampColor = isFront ? 0xffffff : 0xff2b3d
   const lampMat = new T.MeshBasicMaterial({ color: lampColor })
   for (const side of [-1, 1]) {
-    const lamp = new T.Mesh(new T.BoxGeometry(0.46, 0.16, 0.12), lampMat)
-    lamp.position.set(side * 0.68, F + 0.34, -L / 2 + 0.35)
-    g.add(lamp)
+    const pod = new T.Mesh(new T.BoxGeometry(0.54, 0.24, 0.24), darkMat)
+    pod.position.set(side * 0.64, F + 0.56, -L / 2 + 1.15)
+    pod.rotation.y = side * -0.22
+    extShell.add(pod)
+    const lamp = new T.Mesh(new T.BoxGeometry(0.42, 0.14, 0.08), lampMat)
+    lamp.position.set(side * 0.64, F + 0.56, -L / 2 + 1.02)
+    lamp.rotation.y = side * -0.22
+    extShell.add(lamp)
   }
+  g.add(extShell)
 
-  // Rooftop Pantograph with ceramic insulators
-  const pantoMat = new T.MeshStandardMaterial({ color: 0x64748b, metalness: 0.78, roughness: 0.28 })
-  const insMat = new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35 })
-  const pantoBase = new T.Mesh(new T.BoxGeometry(1.15, 0.14, 1.5), pantoMat)
-  pantoBase.position.set(0, H + 0.26, L * 0.24)
-  g.add(pantoBase)
-  for (const ix of [-0.4, 0.4]) {
-    for (const iz of [-0.5, 0.5]) {
-      const ins = new T.Mesh(new T.CylinderGeometry(0.06, 0.08, 0.22, 8), insMat)
-      ins.position.set(ix, H + 0.2, L * 0.24 + iz)
+  // Rooftop aerodynamic shroud + detailed single-arm pantograph + red porcelain insulators + HV busbar
+  const shroud = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.24, bodyLen * 0.86), steelMat)
+  shroud.position.set(0, H + 0.1, bodyZ)
+  g.add(shroud)
+
+  const insMat = new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.32 })
+  const pantoZ = L * 0.24
+  for (const ix of [-0.42, 0.42]) {
+    for (const iz of [-0.52, 0.52]) {
+      const ins = new T.Mesh(new T.CylinderGeometry(0.06, 0.08, 0.24, 10), insMat)
+      ins.position.set(ix, H + 0.28, pantoZ + iz)
       g.add(ins)
     }
   }
-  const pantoArm = new T.Mesh(new T.BoxGeometry(0.09, 1.0, 0.09), pantoMat)
-  pantoArm.position.set(0, H + 0.75, L * 0.24)
-  pantoArm.rotation.x = 0.42
-  g.add(pantoArm)
-  const pantoPan = new T.Mesh(new T.BoxGeometry(1.5, 0.06, 0.24), pantoMat)
-  pantoPan.position.set(0, H + 1.22, L * 0.22)
-  g.add(pantoPan)
+  const pantoLower = new T.Mesh(new T.CylinderGeometry(0.032, 0.038, 1.12, 8), steelMat)
+  pantoLower.position.set(0, H + 0.68, pantoZ + 0.25)
+  pantoLower.rotation.x = -0.62
+  g.add(pantoLower)
+  const pantoUpper = new T.Mesh(new T.CylinderGeometry(0.026, 0.03, 1.12, 8), steelMat)
+  pantoUpper.position.set(0, H + 1.12, pantoZ + 0.12)
+  pantoUpper.rotation.x = 0.58
+  g.add(pantoUpper)
+  const panHead = new T.Mesh(new T.BoxGeometry(1.56, 0.05, 0.26), darkMat)
+  panHead.position.set(0, H + 1.38, pantoZ - 0.15)
+  g.add(panHead)
 
-  const handlePivot = new T.Group()
-  const cabInterior = new T.Group()
-  const wipers: T.Object3D[] = []
+  // Front Driver Cab Interior (built by dedicated ktx-cab.ts)
+  let handle: T.Object3D = new T.Group()
+  let cabInterior = new T.Group()
+  let wipers: T.Object3D[] = []
 
   if (isFront) {
-    const deskMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.28 })
-    const trimMat = new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.48, metalness: 0.38 })
-
-    const desk = new T.Mesh(new T.BoxGeometry(W * 0.84, 0.42, 0.92), deskMat)
-    desk.position.set(0, F + 0.80, -L / 2 + 3.85)
-    desk.receiveShadow = true
-    cabInterior.add(desk)
-
-    // Live-updating 3D cockpit instrument display
-    const fascia = new T.Mesh(
-      new T.PlaneGeometry(1.48, 0.42),
-      new T.MeshBasicMaterial({ map: cabDisplayTex })
-    )
-    fascia.position.set(0, F + 1.18, -L / 2 + 3.68)
-    fascia.rotation.x = -0.22
-    cabInterior.add(fascia)
-
-    const hood = new T.Mesh(new T.BoxGeometry(1.58, 0.05, 0.28), trimMat)
-    hood.position.set(0, F + 1.40, -L / 2 + 3.58)
-    cabInterior.add(hood)
-
-    // Slender A-pillars + upper sun-visor brow
-    for (const side of [-1, 1]) {
-      const pillar = new T.Mesh(new T.BoxGeometry(0.11, 1.45, 0.14), trimMat)
-      pillar.position.set(side * 1.16, F + 1.62, -L / 2 + 3.55)
-      pillar.rotation.x = 0.56
-      cabInterior.add(pillar)
-    }
-
-    const brow = new T.Mesh(new T.BoxGeometry(2.38, 0.12, 0.28), trimMat)
-    brow.position.set(0, F + 2.26, -L / 2 + 3.92)
-    cabInterior.add(brow)
-
-    // Animated twin windshield wipers pivoted from lower windshield edge
-    for (const wx of [-0.46, 0.46]) {
-      const pivot = new T.Group()
-      pivot.position.set(wx, F + 1.24, -L / 2 + 3.24)
-      const blade = new T.Mesh(new T.BoxGeometry(0.028, 0.62, 0.024), trimMat)
-      blade.position.y = 0.31
-      pivot.add(blade)
-      pivot.rotation.z = -1.35 // resting flat
-      cabInterior.add(pivot)
-      wipers.push(pivot)
-    }
-
-    // Moving master controller lever
-    handlePivot.position.set(-0.58, F + 1.02, -L / 2 + 3.98)
-    const leverMat = new T.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.78, roughness: 0.18 })
-    const stem = new T.Mesh(new T.CylinderGeometry(0.016, 0.016, 0.18, 10), leverMat)
-    stem.position.y = 0.09
-    handlePivot.add(stem)
-    const grip = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 0.24, 12), trimMat)
-    grip.rotation.z = Math.PI / 2
-    grip.position.y = 0.18
-    handlePivot.add(grip)
-    cabInterior.add(handlePivot)
-
+    const cab = buildKtxCabInterior(spec, cabDisplayTex)
+    handle = cab.masterHandle
+    cabInterior = cab.group
+    wipers = cab.wipers
     g.add(cabInterior)
   } else {
     g.rotation.y = Math.PI
   }
 
-  return { group: g, handle: handlePivot, cabInterior, extWindshield, wipers }
+  return { group: g, handle, cabInterior, extShell, wipers }
 }
 
-function makePassengerCoach(spec: KtxTrainSpec, withInterior: boolean, bulkheadTex: T.CanvasTexture): T.Group {
+function makePassengerCoach(
+  spec: KtxTrainSpec,
+  carIndex: number,
+  withInterior: boolean,
+  bulkheadTex: T.CanvasTexture,
+  liveryTex: T.CanvasTexture
+): T.Group {
   const g = new T.Group()
   const c = spec.colors
   const L = spec.coachLength
@@ -426,133 +499,82 @@ function makePassengerCoach(spec: KtxTrainSpec, withInterior: boolean, bulkheadT
   const H = spec.height
   const F = spec.floorHeight
 
-  const bodyMat = new T.MeshPhysicalMaterial({
-    color: c.body,
-    roughness: 0.2,
-    metalness: 0.15,
-    clearcoat: 0.85,
-  })
-  const blueMat = new T.MeshPhysicalMaterial({ color: c.blueStripe, roughness: 0.24, metalness: 0.2, clearcoat: 0.75 })
-  const bandMat = new T.MeshPhysicalMaterial({ color: 0x162942, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 })
-  const darkMat = new T.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.62, metalness: 0.4 })
+  const darkMat = new T.MeshStandardMaterial({ color: 0x222a35, roughness: 0.58, metalness: 0.48 })
+  const wheelMat = new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.85, roughness: 0.22 })
+  const steelMat = new T.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.3 })
 
   if (withInterior) {
-    const wallMat = new T.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 })
-    const floorMat = new T.MeshStandardMaterial({ color: 0x566272, roughness: 0.8 })
-    const aisleMat = new T.MeshStandardMaterial({ color: 0x314b6e, roughness: 0.85 })
-    const rackMat = new T.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.35 })
+    g.add(buildKtxCabinInterior(spec, bulkheadTex))
+  } else {
+    const bodyMat = new T.MeshPhysicalMaterial({
+      color: c.body,
+      roughness: 0.15,
+      metalness: 0.18,
+      clearcoat: 0.95,
+    })
+    const blueMat = new T.MeshPhysicalMaterial({ color: c.blueStripe, roughness: 0.18, metalness: 0.22, clearcoat: 0.85 })
+    const navyMat = new T.MeshPhysicalMaterial({ color: 0x0a254d, roughness: 0.22, metalness: 0.3 })
+    const glassMat = new T.MeshPhysicalMaterial({ color: 0x102238, roughness: 0.06, metalness: 0.3, clearcoat: 1.0 })
 
-    const floorMesh = new T.Mesh(new T.BoxGeometry(W - 0.14, 0.16, L), floorMat)
-    floorMesh.position.set(0, F, 0)
-    g.add(floorMesh)
+    // Smooth curved-shoulder extruded coach fuselage
+    const hull = new T.Mesh(createFuselageGeo(W, H, F, L - 0.28), bodyMat)
+    hull.castShadow = true
+    hull.receiveShadow = true
+    g.add(hull)
 
-    const aisle = new T.Mesh(new T.BoxGeometry(0.62, 0.02, L - 1.0), aisleMat)
-    aisle.position.set(0, F + 0.09, 0)
-    g.add(aisle)
-
-    const ceiling = new T.Mesh(new T.BoxGeometry(W - 0.14, 0.18, L), wallMat)
-    ceiling.position.set(0, H - 0.08, 0)
-    g.add(ceiling)
-
-    const ledMat = new T.MeshBasicMaterial({ color: 0xf8fbff })
-    for (const lx of [-0.42, 0.42]) {
-      const led = new T.Mesh(new T.BoxGeometry(0.16, 0.03, L - 1.6), ledMat)
-      led.position.set(lx, H - 0.18, 0)
-      g.add(led)
-    }
-
-    for (const lz of [-4.5, 4.5]) {
-      const light = new T.PointLight(0xf4f8ff, 1.0, 12, 1.5)
-      light.position.set(0, H - 0.35, lz)
-      g.add(light)
-    }
-
+    // Continuous recessed smoked window band + Korail blue/navy livery stripes + plug-door seams
     for (const side of [-1, 1]) {
-      const lowerWall = new T.Mesh(new T.BoxGeometry(0.12, 0.86, L), wallMat)
-      lowerWall.position.set(side * (W / 2 - 0.06), F + 0.43, 0)
-      g.add(lowerWall)
+      const sx = side * (W / 2 + 0.008)
+      const band = new T.Mesh(new T.BoxGeometry(0.03, 0.88, L - 2.6), glassMat)
+      band.position.set(sx, F + 1.44, 0)
+      g.add(band)
 
-      const upperWall = new T.Mesh(new T.BoxGeometry(0.12, 0.42, L), wallMat)
-      upperWall.position.set(side * (W / 2 - 0.06), H - 0.25, 0)
-      g.add(upperWall)
-
-      const stripe = new T.Mesh(new T.BoxGeometry(0.03, 0.48, L), blueMat)
-      stripe.position.set(side * (W / 2 + 0.01), F + 0.34, 0)
+      const stripe = new T.Mesh(new T.BoxGeometry(0.035, 0.52, L - 0.3), blueMat)
+      stripe.position.set(sx, F + 0.40, 0)
       g.add(stripe)
 
-      const rack = new T.Mesh(new T.BoxGeometry(0.56, 0.05, L - 1.6), rackMat)
-      rack.position.set(side * (W / 2 - 0.36), H - 0.54, 0)
-      g.add(rack)
+      const accent = new T.Mesh(new T.BoxGeometry(0.036, 0.12, L - 0.3), navyMat)
+      accent.position.set(sx, F + 0.72, 0)
+      g.add(accent)
 
-      for (let z = -L / 2 + 1.1; z <= L / 2 - 1.1; z += 2.2) {
-        const pillar = new T.Mesh(new T.BoxGeometry(0.13, 1.16, 0.22), wallMat)
-        pillar.position.set(side * (W / 2 - 0.06), F + 1.44, z)
-        g.add(pillar)
+      // Passenger sliding plug-door frames at coach ends
+      for (const dz of [-L / 2 + 0.95, L / 2 - 0.95]) {
+        const doorFrame = new T.Mesh(new T.BoxGeometry(0.04, 1.98, 0.95), steelMat)
+        doorFrame.position.set(sx, F + 1.05, dz)
+        g.add(doorFrame)
+        const doorWin = new T.Mesh(new T.BoxGeometry(0.046, 0.72, 0.42), glassMat)
+        doorWin.position.set(sx, F + 1.44, dz)
+        g.add(doorWin)
+      }
+
+      // Car number & KTX-산천 livery decal on center cars
+      if (carIndex === 2 || carIndex === 5) {
+        const decal = new T.Mesh(
+          new T.PlaneGeometry(3.4, 0.85),
+          new T.MeshBasicMaterial({ map: liveryTex, transparent: true })
+        )
+        decal.position.set(side * (W / 2 + 0.025), F + 0.56, 0)
+        decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
+        g.add(decal)
       }
     }
 
-    const bulkhead = new T.Mesh(new T.BoxGeometry(W - 0.18, H - F, 0.14), wallMat)
-    bulkhead.position.set(0, F + (H - F) / 2, -L / 2 + 0.3)
-    g.add(bulkhead)
-
-    const doorGlass = new T.Mesh(
-      new T.BoxGeometry(0.76, 1.85, 0.16),
-      new T.MeshStandardMaterial({ color: 0x334155, roughness: 0.2, metalness: 0.5 })
-    )
-    doorGlass.position.set(0, F + 1.0, -L / 2 + 0.3)
-    g.add(doorGlass)
-
-    const sign = new T.Mesh(new T.PlaneGeometry(1.18, 0.22), new T.MeshBasicMaterial({ map: bulkheadTex }))
-    sign.position.set(0, H - 0.34, -L / 2 + 0.39)
-    g.add(sign)
-
-    const seatMat = new T.MeshStandardMaterial({ color: c.seatEconomy, roughness: 0.72 })
-    const headMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 })
-    const armMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
-
-    for (let z = -L / 2 + 2.1; z <= L / 2 - 2.1; z += 1.06) {
-      for (const sx of [-0.94, -0.46, 0.46, 0.94]) {
-        const cushion = new T.Mesh(new T.BoxGeometry(0.43, 0.13, 0.46), seatMat)
-        cushion.position.set(sx, F + 0.44, z)
-        g.add(cushion)
-        const back = new T.Mesh(new T.BoxGeometry(0.43, 0.74, 0.11), seatMat)
-        back.position.set(sx, F + 0.84, z + 0.2)
-        back.rotation.x = 0.14
-        g.add(back)
-        const cover = new T.Mesh(new T.BoxGeometry(0.37, 0.19, 0.12), headMat)
-        cover.position.set(sx, F + 1.14, z + 0.23)
-        g.add(cover)
-      }
-      for (const ax of [-0.7, 0.7]) {
-        const arm = new T.Mesh(new T.BoxGeometry(0.05, 0.06, 0.36), armMat)
-        arm.position.set(ax, F + 0.62, z)
-        g.add(arm)
-      }
-    }
-  } else {
-    const box = new T.Mesh(new T.BoxGeometry(W, H - F, L - 0.26), bodyMat)
-    box.position.set(0, F + (H - F) / 2, 0)
-    box.castShadow = true
-    box.receiveShadow = true
-    g.add(box)
-
-    const band = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.86, L - 0.46), bandMat)
-    band.position.set(0, F + 1.44, 0)
-    g.add(band)
-
-    const stripe = new T.Mesh(new T.BoxGeometry(W + 0.04, 0.5, L - 0.24), blueMat)
-    stripe.position.set(0, F + 0.38, 0)
-    g.add(stripe)
+    // Rooftop HVAC pods
+    const hvac = new T.Mesh(new T.BoxGeometry(W * 0.56, 0.22, 4.6), steelMat)
+    hvac.position.set(0, H + 0.1, 0)
+    g.add(hvac)
   }
 
-  const under = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.46, L - 0.55), darkMat)
-  under.position.set(0, F - 0.28, 0)
+  // Underframe equipment + articulated Jacobs bogie at car joint
+  const under = new T.Mesh(new T.BoxGeometry(W * 0.8, 0.44, L - 0.8), darkMat)
+  under.position.set(0, F - 0.26, 0)
   g.add(under)
 
-  const gangway = new T.Mesh(new T.BoxGeometry(2.15, 2.0, 0.44), darkMat)
-  gangway.position.set(0, F + 1.1, L / 2)
+  const gangway = new T.Mesh(new T.BoxGeometry(2.32, 2.08, 0.46), darkMat)
+  gangway.position.set(0, F + 1.12, L / 2)
   g.add(gangway)
 
+  addDetailedBogie(g, L / 2, darkMat, wheelMat, steelMat)
   return g
 }
 
@@ -562,26 +584,27 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   const cars: T.Group[] = []
   const liveDisplay = new LiveCabDisplay()
   const bulkheadTex = makeBulkheadDisplayTexture()
+  const liveryTex = makeLiverySideTexture('110000')
 
   let masterHandle: T.Object3D = new T.Group()
   let cabInterior: T.Group = new T.Group()
-  let frontExtWindshield: T.Mesh | null = null
+  let frontExtShell: T.Group | null = null
   let frontWipers: T.Object3D[] = []
 
   for (const c of specs) {
     if (c.isPower) {
       const isFront = c.index === 0
-      const built = makePowerCar(spec, isFront, liveDisplay.texture)
+      const built = makePowerCar(spec, isFront, liveDisplay.texture, liveryTex)
       if (isFront) {
         masterHandle = built.handle
         cabInterior = built.cabInterior
-        frontExtWindshield = built.extWindshield
+        frontExtShell = built.extShell
         frontWipers = built.wipers
       }
       cars.push(built.group)
       root.add(built.group)
     } else {
-      const coach = makePassengerCoach(spec, c.index === 1, bulkheadTex)
+      const coach = makePassengerCoach(spec, c.index, c.index === 1, bulkheadTex, liveryTex)
       cars.push(coach)
       root.add(coach)
     }
@@ -589,8 +612,8 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
 
   const headlightL = new T.SpotLight(0xf4f9ff, 260, 280, 0.45, 0.55, 1.1)
   const headlightR = new T.SpotLight(0xf4f9ff, 260, 280, 0.45, 0.55, 1.1)
-  headlightL.position.set(-0.68, spec.floorHeight + 0.42, -spec.powerCarLength / 2 + 0.3)
-  headlightR.position.set(0.68, spec.floorHeight + 0.42, -spec.powerCarLength / 2 + 0.3)
+  headlightL.position.set(-0.68, spec.floorHeight + 0.52, -spec.powerCarLength / 2 + 0.6)
+  headlightR.position.set(0.68, spec.floorHeight + 0.52, -spec.powerCarLength / 2 + 0.6)
   const targetL = new T.Object3D()
   const targetR = new T.Object3D()
   targetL.position.set(-0.68, 0.7, -spec.powerCarLength / 2 - 95)
@@ -600,7 +623,10 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   headlightR.target = targetR
 
   const setCabMode = (inCab: boolean) => {
-    if (frontExtWindshield) frontExtWindshield.visible = !inCab
+    // When inside driver cab: hide outer lofted nose hull so panoramic windshield is 100% unobstructed,
+    // and show detailed cab interior. When outside: show sleek lofted nose!
+    if (frontExtShell) frontExtShell.visible = !inCab
+    cabInterior.visible = inCab
   }
 
   const euler = new T.Euler(0, 0, 0, 'YXZ')
@@ -616,8 +642,7 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
     masterHandle.rotation.x = -live.notch * 0.085
     liveDisplay.draw(live)
 
-    // Animate windshield wipers smoothly during rain
-    const wiperAngle = live.raining ? -0.65 + Math.sin(live.timeSec * 4.2) * 0.72 : -1.35
+    const wiperAngle = live.raining ? -0.65 + Math.sin(live.timeSec * 4.2) * 0.72 : -1.38
     for (const w of frontWipers) {
       w.rotation.z += (wiperAngle - w.rotation.z) * 0.18
     }
@@ -630,6 +655,7 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   const dispose = () => {
     liveDisplay.dispose()
     bulkheadTex.dispose()
+    liveryTex.dispose()
     root.traverse((obj) => {
       if (obj instanceof T.Mesh) {
         obj.geometry.dispose()
