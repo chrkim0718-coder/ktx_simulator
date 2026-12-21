@@ -43,6 +43,7 @@ export class KtxWorld {
   private readonly skyFogColor = new T.Color()
   private readonly tunnelColor = new T.Color(0x070d16)
   private readonly opposingTrain: T.Group
+  private readonly highwayCars: { mesh: T.Group; d: number; laneX: number; speedMs: number }[] = []
   private readonly rainPoints: T.Points
   private opposingD = 1200
   private eyeOutside = 1
@@ -98,6 +99,9 @@ export class KtxWorld {
 
     this.opposingTrain = this.buildOpposingTrain()
     this.scene.add(this.opposingTrain)
+
+    // Parallel Gyeongbu Expressway moving car traffic (inspired by kuris/fableflight/src/cars.rs)
+    this.initHighwayTraffic()
 
     // Dynamic 3D rain streaks around camera
     this.rainPoints = this.buildRainSystem()
@@ -160,6 +164,36 @@ export class KtxWorld {
     head.position.set(-4.8, 1.65, 98.1)
     g.add(head)
     return g
+  }
+
+  private initHighwayTraffic() {
+    const colors = [0xe2e8f0, 0x1e293b, 0x3b82f6, 0x94a3b8, 0xdc2626, 0xf8fafc]
+    const headMat = new T.MeshBasicMaterial({ color: 0xfef9c3 })
+    const tailMat = new T.MeshBasicMaterial({ color: 0xef4444 })
+    const cabinMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.5 })
+
+    for (let i = 0; i < 12; i++) {
+      const car = new T.Group()
+      const bodyMat = new T.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.3, metalness: 0.4 })
+      const body = new T.Mesh(new T.BoxGeometry(1.85, 0.72, 4.4), bodyMat)
+      body.position.y = 0.56
+      car.add(body)
+      const top = new T.Mesh(new T.BoxGeometry(1.55, 0.58, 2.2), cabinMat)
+      top.position.set(0, 1.16, 0.1)
+      car.add(top)
+      const hl = new T.Mesh(new T.BoxGeometry(1.5, 0.16, 0.08), headMat)
+      hl.position.set(0, 0.62, -2.22)
+      car.add(hl)
+      const tl = new T.Mesh(new T.BoxGeometry(1.5, 0.16, 0.08), tailMat)
+      tl.position.set(0, 0.62, 2.22)
+      car.add(tl)
+
+      const forward = i % 2 === 0
+      const laneX = forward ? 18 + (i % 3) * 3.8 : 29 + (i % 2) * 3.8
+      const speedMs = forward ? 26 + (i % 4) * 2.5 : -(27 + (i % 3) * 2.5)
+      this.scene.add(car)
+      this.highwayCars.push({ mesh: car, d: this.sim.position + (i - 2) * 140, laneX, speedMs })
+    }
   }
 
   applyLighting(preset: TimePreset) {
@@ -271,6 +305,26 @@ export class KtxWorld {
     this.opposingTrain.position.set(opF.x, opF.y, opF.z)
     this.opposingTrain.rotation.order = 'YXZ'
     this.opposingTrain.rotation.set(opF.pitch, opF.yaw, 0)
+
+    // Update parallel highway cars (visible outside tunnels so KTX overtakes highway traffic at 300 km/h!)
+    for (const c of this.highwayCars) {
+      c.d += c.speedMs * 0.016
+      if (c.d < pos - 400) c.d = pos + 1400 + Math.random() * 400
+      if (c.d > pos + 1900) c.d = pos - 200
+      const env = this.course.envAt(c.d)
+      if (env === 'tunnel' || env === 'bridge') {
+        c.mesh.visible = false
+        continue
+      }
+      c.mesh.visible = true
+      const cf = this.course.frame(c.d)
+      const rightX = -cf.dz
+      const rightZ = cf.dx
+      const groundOff = env === 'viaduct' ? -13 : -0.55
+      c.mesh.position.set(cf.x + rightX * c.laneX, cf.y + groundOff, cf.z + rightZ * c.laneX)
+      c.mesh.rotation.order = 'YXZ'
+      c.mesh.rotation.set(0, cf.yaw + (c.speedMs < 0 ? Math.PI : 0), 0)
+    }
 
     // Smooth tunnel eye adaptation + rain mist density
     const targetOut = inTunnel ? 0 : 1

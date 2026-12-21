@@ -2,6 +2,7 @@ import type { Simulation, Phase } from './simulation.ts'
 import { notchLabel } from './simulation.ts'
 import { clamp, formatClock, formatDelta, formatDistance } from './lines.ts'
 import type { ForwardProfile, GradeType } from './grade.ts'
+import { renderRouteMinimapSvg } from './minimap.ts'
 import type { CameraMode, TimePreset, WeatherPreset } from './scene/world.ts'
 import type { BgmTrack } from './audio.ts'
 
@@ -152,6 +153,13 @@ export class KtxHud {
             <span>해발 <b id="grade-elev">28 m</b></span>
             <span id="grade-next">평탄 유지</span>
           </div>
+        </div>
+        <div class="minimap-card">
+          <div class="grade-header">
+            <span>실시간 경로 맵</span>
+            <span id="minimap-km">0.0 km</span>
+          </div>
+          <div id="minimap-svg"></div>
         </div>
       </div>
 
@@ -342,6 +350,10 @@ export class KtxHud {
     )
     const graph = this.root.querySelector('#grade-graph')
     if (graph) graph.innerHTML = renderGradeSvg(s.course.forwardProfile(s.position, 4000))
+
+    set('minimap-km', `${(s.position / 1000).toFixed(1)} km`)
+    const mmap = this.root.querySelector('#minimap-svg')
+    if (mmap) mmap.innerHTML = renderRouteMinimapSvg(s)
 
     // Active notch highlight
     this.root.querySelectorAll<HTMLButtonElement>('[data-notch]').forEach((btn) => {
