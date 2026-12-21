@@ -2,7 +2,7 @@ import type { Simulation, Phase } from './simulation.ts'
 import { notchLabel } from './simulation.ts'
 import { clamp, formatClock, formatDelta, formatDistance } from './lines.ts'
 import type { ForwardProfile, GradeType } from './grade.ts'
-import type { CameraMode, TimePreset } from './scene/world.ts'
+import type { CameraMode, TimePreset, WeatherPreset } from './scene/world.ts'
 
 export interface HudCallbacks {
   onNotch: (n: number) => void
@@ -13,6 +13,7 @@ export interface HudCallbacks {
   onCamera: (mode: CameraMode) => void
   onRate: (rate: number) => void
   onTime: (preset: TimePreset) => void
+  onWeather: (weather: WeatherPreset) => void
   onMute: () => void
   onMenu: () => void
   onRecover: () => void
@@ -113,6 +114,7 @@ export class KtxHud {
         <div class="hud-tools">
           <button class="tool-btn" id="btn-rate" title="시뮬레이션 배속">1x</button>
           <button class="tool-btn" id="btn-time" title="시간대 전환">주간</button>
+          <button class="tool-btn" id="btn-weather" title="날씨 전환">맑음</button>
           <button class="tool-btn" id="btn-mute" title="음소거 (M)">소리 ON</button>
           <button class="tool-btn danger" id="btn-menu" title="노선 선택으로">메뉴</button>
         </div>
@@ -240,6 +242,13 @@ export class KtxHud {
       const [preset, label] = times[timeIdx]
       ;(e.currentTarget as HTMLElement).textContent = label
       this.cb.onTime(preset)
+    })
+
+    let raining = false
+    this.root.querySelector('#btn-weather')?.addEventListener('click', (e) => {
+      raining = !raining
+      ;(e.currentTarget as HTMLElement).textContent = raining ? '비' : '맑음'
+      this.cb.onWeather(raining ? 'rain' : 'clear')
     })
   }
 

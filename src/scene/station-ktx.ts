@@ -98,6 +98,7 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
 
     const top = new T.Mesh(new T.BoxGeometry(platformW + 0.08, 0.08, len), surfaceMat)
     top.position.set(px, platformH + 0.02, 0)
+    top.receiveShadow = true
     group.add(top)
 
     const edgeX = s === 1 ? 1.68 + 0.48 : -4.8 - 1.68 - 0.48

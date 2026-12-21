@@ -2,7 +2,7 @@ import './style.css'
 import { loadRouteData, type Dir, type Journey, type RouteData } from './lines.ts'
 import { Course } from './course.ts'
 import { Simulation, type Mode } from './simulation.ts'
-import { KtxWorld, type CameraMode, type TimePreset } from './scene/world.ts'
+import { KtxWorld, type CameraMode, type TimePreset, type WeatherPreset } from './scene/world.ts'
 import { KtxHud } from './hud.ts'
 import { KtxAudio } from './audio.ts'
 import { KTX_SANCHEON } from './train/fleet.ts'
@@ -182,6 +182,10 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
       hud.toast(`시뮬레이션 배속: ${r}x`, 1200)
     },
     onTime: (t: TimePreset) => world.applyLighting(t),
+    onWeather: (w: WeatherPreset) => {
+      world.setWeather(w)
+      hud.toast(w === 'rain' ? '날씨: 우천 (와이퍼 작동)' : '날씨: 맑음', 1600)
+    },
     onMute: () => audio.setMuted(!audio.isMuted),
     onMenu: () => showLauncher(journey.route),
     onRecover: () => sim.recover(),
@@ -220,6 +224,8 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
         sim.recover()
       } else if (e.code === 'KeyM') {
         audio.setMuted(!audio.isMuted)
+      } else if (e.code === 'KeyH') {
+        hudEl.style.opacity = hudEl.style.opacity === '0' ? '1' : '0'
       } else if (e.key === '1') world.setCameraMode('cab')
       else if (e.key === '2') world.setCameraMode('passenger')
       else if (e.key === '3') world.setCameraMode('window')

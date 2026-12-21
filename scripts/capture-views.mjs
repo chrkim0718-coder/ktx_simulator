@@ -33,10 +33,10 @@ try {
   await page.goto(URL, { waitUntil: 'networkidle' })
   await page.waitForSelector('#start-ride')
 
-  // Start at Seoul Station (index 0) in ride mode so it departs into Seoul urban corridor
+  // Start at Seoul Station (index 0) in ride mode and wait for HDRI sky + PMREM bake
   await page.click('#start-ride')
   await page.waitForSelector('#hud-speed')
-  await page.waitForTimeout(1000)
+  await page.waitForTimeout(2000)
 
   const views = [
     ['cab', '01_cab_station.png'],

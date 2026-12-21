@@ -1,10 +1,7 @@
 import * as T from 'three'
 import type { Course } from '../course.ts'
 import type { EnvType } from '../lines.ts'
-import {
-  createTerrainTexture,
-  createTrackSlabTexture,
-} from './textures.ts'
+import { createTerrainTexture, createTrackSlabTexture } from './textures.ts'
 
 export const CHUNK_LEN = 120
 const TRACK_SEP = 4.8
@@ -22,11 +19,10 @@ export interface CorridorMaterials {
   viaduct: T.MeshStandardMaterial
   truss: T.MeshStandardMaterial
   terrain: T.MeshStandardMaterial
-  hillNear: T.MeshStandardMaterial
-  hillFar: T.MeshStandardMaterial
+  mountain: T.MeshStandardMaterial
   building: T.MeshStandardMaterial
-  treeTrunk: T.MeshStandardMaterial
-  treeLeaf: T.MeshStandardMaterial
+  treeFoliage: T.MeshStandardMaterial
+  kmPost: T.MeshBasicMaterial
   water: T.MeshPhysicalMaterial
   dispose: () => void
 }
@@ -46,7 +42,6 @@ export function createCorridorMaterials(): CorridorMaterials {
   const slabTex = createTrackSlabTexture()
   const terrainTex = createTerrainTexture()
 
-  // Real PolyHaven PBR maps reused from seoul-line2
   const concreteDiff = loadTex('/materials/concrete_slab_wall_02_Diffuse.webp', 2, 2, true)
   const concreteNor = loadTex('/materials/concrete_slab_wall_02_nor_gl.webp', 2, 2, false)
   const concreteRough = loadTex('/materials/concrete_slab_wall_02_Rough.webp', 2, 2, false)
@@ -60,49 +55,144 @@ export function createCorridorMaterials(): CorridorMaterials {
   const metalRough = loadTex('/materials/metal_plate_02_Rough.webp', 2, 2, false)
 
   const facadeTex = loadTex('/art/facades.webp', 1, 1, true)
+  const treeTex = loadTex('/art/riverside-trees.webp', 1, 1, true)
+  treeTex.wrapS = T.ClampToEdgeWrapping
+  treeTex.wrapT = T.ClampToEdgeWrapping
 
   const slab = new T.MeshStandardMaterial({ map: slabTex, normalMap: concreteNor, roughness: 0.85, metalness: 0.05 })
-  const rail = new T.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.88, roughness: 0.18 })
-  const mast = new T.MeshStandardMaterial({ map: metalDiff, normalMap: metalNor, roughnessMap: metalRough, color: 0xb0bcc9, metalness: 0.68, roughness: 0.35 })
+  const rail = new T.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.16 })
+  const mast = new T.MeshStandardMaterial({
+    map: metalDiff,
+    normalMap: metalNor,
+    roughnessMap: metalRough,
+    color: 0xb8c4d1,
+    metalness: 0.65,
+    roughness: 0.34,
+  })
   const wire = new T.MeshBasicMaterial({ color: 0x334155 })
-  const barrierLower = new T.MeshStandardMaterial({ map: concreteDiff, normalMap: concreteNor, roughnessMap: concreteRough, color: 0xc2cbd6, roughness: 0.72, metalness: 0.15 })
+  const barrierLower = new T.MeshStandardMaterial({
+    map: concreteDiff,
+    normalMap: concreteNor,
+    roughnessMap: concreteRough,
+    color: 0xc2cbd6,
+    roughness: 0.72,
+    metalness: 0.15,
+  })
   const barrierGlass = new T.MeshPhysicalMaterial({
     color: 0xbae6fd,
-    roughness: 0.12,
+    roughness: 0.1,
     metalness: 0.1,
     transparent: true,
-    opacity: 0.42,
-    clearcoat: 0.9,
+    opacity: 0.38,
+    clearcoat: 0.95,
   })
-  const tunnelWall = new T.MeshStandardMaterial({ map: tunnelDiff, normalMap: tunnelNor, roughnessMap: tunnelRough, color: 0x8b95a3, roughness: 0.92 })
+  const tunnelWall = new T.MeshStandardMaterial({
+    map: tunnelDiff,
+    normalMap: tunnelNor,
+    roughnessMap: tunnelRough,
+    color: 0x8b95a3,
+    roughness: 0.92,
+  })
   const tunnelLight = new T.MeshBasicMaterial({ color: 0xfef08a })
-  const viaduct = new T.MeshStandardMaterial({ map: concreteDiff, normalMap: concreteNor, roughnessMap: concreteRough, color: 0xc8d0da, roughness: 0.85 })
-  const truss = new T.MeshStandardMaterial({ map: metalDiff, normalMap: metalNor, roughnessMap: metalRough, color: 0x8090a4, metalness: 0.62, roughness: 0.36 })
+  const viaduct = new T.MeshStandardMaterial({
+    map: concreteDiff,
+    normalMap: concreteNor,
+    roughnessMap: concreteRough,
+    color: 0xc8d0da,
+    roughness: 0.85,
+  })
+  const truss = new T.MeshStandardMaterial({
+    map: metalDiff,
+    normalMap: metalNor,
+    roughnessMap: metalRough,
+    color: 0x8090a4,
+    metalness: 0.62,
+    roughness: 0.36,
+  })
   const terrain = new T.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 })
-  const hillNear = new T.MeshStandardMaterial({ color: 0x3d6e43, roughness: 0.92 })
-  const hillFar = new T.MeshStandardMaterial({ color: 0x5c7c8e, roughness: 0.95 })
-  const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.48, metalness: 0.18 })
-  const treeTrunk = new T.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.95 })
-  const treeLeaf = new T.MeshStandardMaterial({ color: 0x2f6b36, roughness: 0.88 })
-  const water = new T.MeshPhysicalMaterial({ color: 0x256396, roughness: 0.15, metalness: 0.2, clearcoat: 0.9 })
+  // Organic vertex-colored mountain ridge material (replaces primitive cones!)
+  const mountain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, flatShading: false })
+  const building = new T.MeshStandardMaterial({ map: facadeTex, roughness: 0.45, metalness: 0.18 })
+  // Real photographic alpha-blended tree foliage reused from seoul-line2
+  const treeFoliage = new T.MeshStandardMaterial({
+    map: treeTex,
+    alphaTest: 0.38,
+    side: T.DoubleSide,
+    roughness: 0.88,
+  })
+  const kmPost = new T.MeshBasicMaterial({ color: 0xf8fafc })
+  const water = new T.MeshPhysicalMaterial({ color: 0x1d5e94, roughness: 0.12, metalness: 0.25, clearcoat: 0.95 })
 
   const mats = [
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
-    viaduct, truss, terrain, hillNear, hillFar, building, treeTrunk, treeLeaf, water,
+    viaduct, truss, terrain, mountain, building, treeFoliage, kmPost, water,
   ]
   const texs = [
     slabTex, terrainTex, concreteDiff, concreteNor, concreteRough,
-    tunnelDiff, tunnelNor, tunnelRough, metalDiff, metalNor, metalRough, facadeTex,
+    tunnelDiff, tunnelNor, tunnelRough, metalDiff, metalNor, metalRough, facadeTex, treeTex,
   ]
 
   return {
     slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
-    viaduct, truss, terrain, hillNear, hillFar, building, treeTrunk, treeLeaf, water,
+    viaduct, truss, terrain, mountain, building, treeFoliage, kmPost, water,
     dispose: () => {
       mats.forEach((m) => m.dispose())
       texs.forEach((t) => t.dispose())
     },
   }
+}
+
+/** Smooth multi-octave world-space height function so mountain ridges flow seamlessly across chunks */
+function ridgeHeight(wx: number, wz: number, lateralDist: number): number {
+  const blend = Math.max(0, Math.min(1, (lateralDist - 36) / 140))
+  const n1 = Math.sin(wx * 0.0045 + wz * 0.0038) * 34
+  const n2 = Math.cos(wx * 0.009 - wz * 0.011) * 18
+  const n3 = Math.sin(wx * 0.022 + wz * 0.019) * 7
+  return Math.max(0, (32 + n1 + n2 + n3) * blend * blend)
+}
+
+function buildOrganicMountainStrip(
+  side: -1 | 1,
+  chunkStartD: number,
+  groundY: number,
+  frameX: number,
+  frameZ: number,
+  mat: T.MeshStandardMaterial
+): T.Mesh {
+  const width = 420
+  const length = CHUNK_LEN + 16
+  const geo = new T.PlaneGeometry(width, length, 14, 6)
+  geo.rotateX(-Math.PI / 2)
+
+  const pos = geo.attributes.position as T.BufferAttribute
+  const colors = new Float32Array(pos.count * 3)
+  const cValley = new T.Color(0x3f6b3e)
+  const cMid = new T.Color(0x2f5a3a)
+  const cPeak = new T.Color(0x4f6d7a)
+  const tmp = new T.Color()
+
+  for (let i = 0; i < pos.count; i++) {
+    const lx = pos.getX(i)
+    const lz = pos.getZ(i)
+    const lateralDist = Math.abs(lx + side * (width / 2 + 24))
+    const h = ridgeHeight(frameX + lx, frameZ + lz + chunkStartD * 0.02, lateralDist)
+    pos.setY(i, h)
+
+    // Elevation-based organic vertex color (sunlit green valley -> deep forest -> misty crest)
+    const t = Math.min(1, h / 65)
+    if (t < 0.5) tmp.copy(cValley).lerp(cMid, t * 2)
+    else tmp.copy(cMid).lerp(cPeak, (t - 0.5) * 2)
+    colors[i * 3] = tmp.r
+    colors[i * 3 + 1] = tmp.g
+    colors[i * 3 + 2] = tmp.b
+  }
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3))
+  geo.computeVertexNormals()
+
+  const mesh = new T.Mesh(geo, mat)
+  mesh.position.set(side * (width / 2 + 24) - (side < 0 ? TRACK_SEP : 0), groundY - 0.2, 0)
+  mesh.receiveShadow = true
+  return mesh
 }
 
 export function buildCorridorChunk(
@@ -116,7 +206,8 @@ export function buildCorridorChunk(
 
   const slabGeo = new T.BoxGeometry(10.8, 0.42, SUB_LEN + 0.35)
   const railGeo = new T.BoxGeometry(0.11, 0.16, SUB_LEN + 0.35)
-  const wireGeo = new T.BoxGeometry(0.045, 0.045, SUB_LEN + 0.35)
+  const wireGeo = new T.BoxGeometry(0.042, 0.042, SUB_LEN + 0.35)
+  const dropperGeo = new T.BoxGeometry(0.025, 0.92, 0.025)
   const barrierLowGeo = new T.BoxGeometry(0.24, 1.05, SUB_LEN + 0.35)
   const barrierTopGeo = new T.BoxGeometry(0.08, 1.25, SUB_LEN + 0.35)
   const tunnelSideGeo = new T.BoxGeometry(0.6, 7.6, SUB_LEN + 0.4)
@@ -124,8 +215,9 @@ export function buildCorridorChunk(
   const pierGeo = new T.BoxGeometry(4.4, 18, 2.5)
   const trussColGeo = new T.BoxGeometry(0.45, 7.2, 0.45)
   const trussTopGeo = new T.BoxGeometry(11.8, 0.55, 0.55)
-  const mastPoleGeo = new T.BoxGeometry(0.22, 6.8, 0.22)
-  const mastArmGeo = new T.BoxGeometry(10.8, 0.16, 0.16)
+  const mastPoleGeo = new T.BoxGeometry(0.24, 7.2, 0.24)
+  const mastArmGeo = new T.BoxGeometry(11.0, 0.16, 0.16)
+  const cantileverGeo = new T.BoxGeometry(1.6, 0.08, 0.08)
 
   const euler = new T.Euler(0, 0, 0, 'YXZ')
 
@@ -140,33 +232,53 @@ export function buildCorridorChunk(
     euler.set(f.pitch, f.yaw, 0)
     seg.quaternion.setFromEuler(euler)
 
-    // 1) Textured concrete HSR slab trackbed
+    // 1) Textured concrete slab trackbed (receives crisp catenary & sun shadows!)
     const slab = new T.Mesh(slabGeo, mats.slab)
     slab.position.set(-TRACK_SEP / 2, -0.22, 0)
+    slab.receiveShadow = true
     seg.add(slab)
 
-    // 2) Gleaming steel rails + 25 kV catenary contact wire
+    // 2) Twin steel rails + realistic double catenary (contact wire + messenger wire + vertical droppers)
     for (const trackX of [0, -TRACK_SEP]) {
       for (const rx of [-0.7175, 0.7175]) {
         const rail = new T.Mesh(railGeo, mats.rail)
         rail.position.set(trackX + rx, 0.06, 0)
         seg.add(rail)
       }
-      const wire = new T.Mesh(wireGeo, mats.wire)
-      wire.position.set(trackX, course.train.wireHeight, 0)
-      seg.add(wire)
+      // Contact wire (5.2m) & Messenger wire (6.1m)
+      const contactW = new T.Mesh(wireGeo, mats.wire)
+      contactW.position.set(trackX, course.train.wireHeight, 0)
+      seg.add(contactW)
+
+      if (env !== 'tunnel') {
+        const messengerW = new T.Mesh(wireGeo, mats.wire)
+        messengerW.position.set(trackX, course.train.wireHeight + 0.92, 0)
+        seg.add(messengerW)
+        // Vertical dropper wire connecting messenger to contact wire
+        const dropper = new T.Mesh(dropperGeo, mats.wire)
+        dropper.position.set(trackX, course.train.wireHeight + 0.46, 0)
+        seg.add(dropper)
+      }
     }
 
-    // 3) Silver H-beam catenary portal masts every 48 m
+    // 3) Detailed H-beam catenary portal masts + diagonal cantilevers every 48 m
     if (s % 2 === 0 && env !== 'tunnel') {
       for (const mx of [2.75, -TRACK_SEP - 2.75]) {
         const pole = new T.Mesh(mastPoleGeo, mats.mast)
-        pole.position.set(mx, 3.25, 0)
+        pole.position.set(mx, 3.4, 0)
+        pole.castShadow = true
         seg.add(pole)
       }
       const arm = new T.Mesh(mastArmGeo, mats.mast)
-      arm.position.set(-TRACK_SEP / 2, 5.75, 0)
+      arm.position.set(-TRACK_SEP / 2, 6.25, 0)
+      arm.castShadow = true
       seg.add(arm)
+
+      // Diagonal registration cantilevers
+      const cantR = new T.Mesh(cantileverGeo, mats.mast)
+      cantR.position.set(1.9, 5.55, 0)
+      cantR.rotation.z = 0.25
+      seg.add(cantR)
     }
 
     // 4) Environment-specific structures
@@ -188,6 +300,7 @@ export function buildCorridorChunk(
       for (const bx of [2.95, -TRACK_SEP - 2.95]) {
         const low = new T.Mesh(barrierLowGeo, mats.barrierLower)
         low.position.set(bx, 0.5, 0)
+        low.receiveShadow = true
         seg.add(low)
         const glass = new T.Mesh(barrierTopGeo, mats.barrierGlass)
         glass.position.set(bx, 1.62, 0)
@@ -202,21 +315,23 @@ export function buildCorridorChunk(
         for (const bx of [2.95, -TRACK_SEP - 2.95]) {
           const col = new T.Mesh(trussColGeo, mats.truss)
           col.position.set(bx, 3.6, 0)
+          col.castShadow = true
           seg.add(col)
         }
         const top = new T.Mesh(trussTopGeo, mats.truss)
         top.position.set(-TRACK_SEP / 2, 7.2, 0)
+        top.castShadow = true
         seg.add(top)
-        const river = new T.Mesh(new T.PlaneGeometry(360, SUB_LEN + 2), mats.water)
+        const river = new T.Mesh(new T.PlaneGeometry(380, SUB_LEN + 2), mats.water)
         river.rotation.x = -Math.PI / 2
         river.position.set(-TRACK_SEP / 2, -11.5, 0)
         seg.add(river)
       }
     } else {
-      // Open HSR corridor with semi-transparent acoustic sound barriers (scenery stays visible!)
       for (const bx of [3.1, -TRACK_SEP - 3.1]) {
         const low = new T.Mesh(barrierLowGeo, mats.barrierLower)
         low.position.set(bx, 0.48, 0)
+        low.receiveShadow = true
         seg.add(low)
         const glass = new T.Mesh(barrierTopGeo, mats.barrierGlass)
         glass.position.set(bx, 1.6, 0)
@@ -224,62 +339,64 @@ export function buildCorridorChunk(
       }
     }
 
-    // 5) Rich Korean urban skyline (near stations/Seoul) & countryside mountains + trees
+    // 5) Organic terrain, real photographic trees (riverside-trees.webp), and Seoul urban skyline
     if (env !== 'tunnel' && s === 2) {
       const groundY = env === 'viaduct' || env === 'bridge' ? -13 : -0.55
-      const ground = new T.Mesh(new T.PlaneGeometry(760, CHUNK_LEN + 12), mats.terrain)
+      const ground = new T.Mesh(new T.PlaneGeometry(860, CHUNK_LEN + 14), mats.terrain)
       ground.rotation.x = -Math.PI / 2
       ground.position.set(-TRACK_SEP / 2, groundY, 0)
+      ground.receiveShadow = true
       seg.add(ground)
 
-      // Check if we are in urban corridor (Seoul~Geumcheon < 16km or near any station within 2.5km)
       const nearStation = course.stations.some((st) => Math.abs(midD - st.d) < 2600)
       const isUrban = midD < 16500 || nearStation
-      const seed = Math.abs(Math.sin(chunkIndex * 12.9898) * 43758.5453) % 1
 
       if (isUrban) {
-        // Clusters of Korean apartment blocks & modern office towers along both sides
         for (const side of [-1, 1]) {
           for (let b = 0; b < 3; b++) {
             const hSeed = Math.abs(Math.sin((chunkIndex * 7 + b * 19 + side * 3) * 12.34))
-            const bh = 22 + hSeed * 52
-            const bw = 14 + (hSeed * 18) % 16
-            const bd = 16 + (hSeed * 22) % 20
+            const bh = 24 + hSeed * 54
+            const bw = 15 + ((hSeed * 18) % 16)
+            const bd = 16 + ((hSeed * 22) % 20)
             const bx = side * (32 + b * 28 + hSeed * 18) - (side < 0 ? TRACK_SEP : 0)
             const bz = (b - 1) * 34 + (hSeed - 0.5) * 14
             const tower = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mats.building)
             tower.position.set(bx, groundY + bh / 2, bz)
+            tower.castShadow = true
+            tower.receiveShadow = true
             seg.add(tower)
           }
         }
       } else {
-        // Countryside: roadside trees + layered Korean green/blue mountain ridges
-        for (const side of [-1, 1]) {
-          for (let t = 0; t < 3; t++) {
-            const tz = (t - 1) * 36
-            const tx = side * (16 + ((seed * 29 + t * 7) % 18)) - (side < 0 ? TRACK_SEP : 0)
-            const trunk = new T.Mesh(new T.CylinderGeometry(0.22, 0.3, 2.8, 6), mats.treeTrunk)
-            trunk.position.set(tx, groundY + 1.4, tz)
-            seg.add(trunk)
-            const crown = new T.Mesh(new T.ConeGeometry(2.4, 5.4, 7), mats.treeLeaf)
-            crown.position.set(tx, groundY + 4.8, tz)
-            seg.add(crown)
+        // Real alpha-blended photographic tree groves along both embankments
+        for (const side of [-1, 1] as const) {
+          for (let t = 0; t < 5; t++) {
+            const tSeed = Math.abs(Math.sin((chunkIndex * 13 + t * 29 + side * 5) * 9.17))
+            const tz = (t - 2) * 23 + (tSeed - 0.5) * 8
+            const tx = side * (14 + tSeed * 26) - (side < 0 ? TRACK_SEP : 0)
+            const th = 7.5 + tSeed * 5.5
+            const tw = th * 0.95
+            const card1 = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
+            card1.position.set(tx, groundY + th * 0.46, tz)
+            card1.rotation.y = tSeed * Math.PI
+            seg.add(card1)
+            const card2 = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
+            card2.position.set(tx, groundY + th * 0.46, tz)
+            card2.rotation.y = tSeed * Math.PI + Math.PI / 2
+            seg.add(card2)
           }
 
-          // Near green hill
-          const nearH = 26 + ((seed * 53 + (side > 0 ? 13 : 0)) % 42)
-          const nearW = 85 + ((seed * 71) % 65)
-          const nearHill = new T.Mesh(new T.ConeGeometry(nearW, nearH, 7), mats.hillNear)
-          nearHill.position.set(side * (130 + seed * 60), groundY + nearH * 0.42, 0)
-          seg.add(nearHill)
-
-          // Distant misty blue mountain ridge
-          const farH = 65 + ((seed * 89 + (side > 0 ? 23 : 0)) % 75)
-          const farW = 190 + ((seed * 97) % 90)
-          const farHill = new T.Mesh(new T.ConeGeometry(farW, farH, 8), mats.hillFar)
-          farHill.position.set(side * (310 + seed * 90), groundY + farH * 0.42, 20)
-          seg.add(farHill)
+          // Continuous organic 3D mountain ridges (NO primitive cones!)
+          const ridge = buildOrganicMountainStrip(side, startD, groundY, f.x, f.z, mats.mountain)
+          seg.add(ridge)
         }
+      }
+
+      // Trackside km post every ~1 km
+      if (chunkIndex % 8 === 0) {
+        const post = new T.Mesh(new T.BoxGeometry(0.32, 0.95, 0.08), mats.kmPost)
+        post.position.set(2.55, 0.55, 0)
+        seg.add(post)
       }
     }
 
