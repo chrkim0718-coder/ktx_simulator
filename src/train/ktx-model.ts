@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Course } from '../course.ts'
 import { carCenterOffsets, KTX_SANCHEON, type KtxTrainSpec } from './fleet.ts'
+import { createCabDisplayTexture } from '../scene/textures.ts'
 
 export interface KtxTrainModel {
   root: T.Group
@@ -9,11 +10,38 @@ export interface KtxTrainModel {
   masterHandle: T.Object3D
   headlightL: T.SpotLight
   headlightR: T.SpotLight
+  cabInterior: T.Group
+  setCabMode: (inCab: boolean) => void
   update: (course: Course, position: number, notch: number, speedMs: number, inTunnel: boolean) => void
   dispose: () => void
 }
 
-function makePowerCar(spec: KtxTrainSpec, isFront: boolean): { group: T.Group; handle: T.Object3D } {
+function makeBulkheadDisplayTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 96
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#071324'
+  ctx.fillRect(0, 0, 512, 96)
+  ctx.strokeStyle = '#38bdf8'
+  ctx.lineWidth = 3
+  ctx.strokeRect(4, 4, 504, 88)
+  ctx.fillStyle = '#38bdf8'
+  ctx.font = 'bold 26px -apple-system, BlinkMacSystemFont, sans-serif'
+  ctx.fillText('KTX-산천  1호차', 24, 42)
+  ctx.fillStyle = '#fef08a'
+  ctx.font = 'bold 24px monospace'
+  ctx.fillText('경부고속선 · 300 km/h', 24, 76)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function makePowerCar(
+  spec: KtxTrainSpec,
+  isFront: boolean,
+  cabDisplayTex: T.CanvasTexture
+): { group: T.Group; handle: T.Object3D; cabInterior: T.Group; extWindshield: T.Mesh } {
   const g = new T.Group()
   const c = spec.colors
   const L = spec.powerCarLength
@@ -21,127 +49,201 @@ function makePowerCar(spec: KtxTrainSpec, isFront: boolean): { group: T.Group; h
   const H = spec.height
   const F = spec.floorHeight
 
-  const bodyMat = new T.MeshStandardMaterial({ color: c.body, roughness: 0.28, metalness: 0.25 })
-  const blueMat = new T.MeshStandardMaterial({ color: c.blueStripe, roughness: 0.32, metalness: 0.2 })
-  const darkMat = new T.MeshStandardMaterial({ color: c.underframe, roughness: 0.7, metalness: 0.4 })
-  const glassMat = new T.MeshStandardMaterial({ color: 0x0b1726, roughness: 0.12, metalness: 0.6, transparent: true, opacity: 0.78 })
-  const roofMat = new T.MeshStandardMaterial({ color: c.roof, roughness: 0.45, metalness: 0.3 })
+  const bodyMat = new T.MeshPhysicalMaterial({
+    color: c.body,
+    roughness: 0.22,
+    metalness: 0.15,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.15,
+  })
+  const blueMat = new T.MeshPhysicalMaterial({
+    color: c.blueStripe,
+    roughness: 0.25,
+    metalness: 0.2,
+    clearcoat: 0.75,
+  })
+  const darkMat = new T.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.6, metalness: 0.45 })
+  const roofMat = new T.MeshStandardMaterial({ color: 0xd0d8e2, roughness: 0.35, metalness: 0.35 })
+  const glassMat = new T.MeshPhysicalMaterial({
+    color: 0x10243d,
+    roughness: 0.08,
+    metalness: 0.15,
+    transmission: 0.35,
+    transparent: true,
+    opacity: 0.52,
+    clearcoat: 1.0,
+  })
 
-  // Main rear body section (behind nose)
-  const noseLen = 5.4
-  const bodyLen = L - noseLen
-  const bodyGeo = new T.BoxGeometry(W, H - F, bodyLen)
-  const bodyMesh = new T.Mesh(bodyGeo, bodyMat)
-  bodyMesh.position.set(0, F + (H - F) / 2, noseLen / 2)
+  // Main rear machinery body (starts behind cab at z = -L/2 + 5.8)
+  const cabZoneLen = 5.8
+  const bodyLen = L - cabZoneLen
+  const bodyZ = cabZoneLen / 2
+  const bodyMesh = new T.Mesh(new T.BoxGeometry(W, H - F, bodyLen), bodyMat)
+  bodyMesh.position.set(0, F + (H - F) / 2, bodyZ)
   g.add(bodyMesh)
 
-  // Korail royal blue lower stripe along power car
-  const stripe = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.52, bodyLen + 0.2), blueMat)
-  stripe.position.set(0, F + 0.42, noseLen / 2)
+  // Iconic Korail royal blue stripe & dark navy upper accent
+  const stripe = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.55, bodyLen + 0.1), blueMat)
+  stripe.position.set(0, F + 0.42, bodyZ)
   g.add(stripe)
 
-  // Roof fairing
-  const roof = new T.Mesh(new T.BoxGeometry(W * 0.86, 0.24, bodyLen * 0.96), roofMat)
-  roof.position.set(0, H + 0.1, noseLen / 2)
+  const roof = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.22, bodyLen * 0.96), roofMat)
+  roof.position.set(0, H + 0.1, bodyZ)
   g.add(roof)
 
-  // Underframe & bogies
-  const under = new T.Mesh(new T.BoxGeometry(W * 0.84, 0.55, L * 0.82), darkMat)
-  under.position.set(0, F - 0.3, 0.8)
+  // Underframe & bogies with wheels
+  const under = new T.Mesh(new T.BoxGeometry(W * 0.84, 0.52, L * 0.82), darkMat)
+  under.position.set(0, F - 0.3, 0.6)
   g.add(under)
 
-  for (const bz of [-L * 0.28, L * 0.32]) {
-    const bogie = new T.Mesh(new T.BoxGeometry(2.1, 0.5, 3.2), darkMat)
-    bogie.position.set(0, 0.48, bz)
+  const wheelMat = new T.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.28 })
+  for (const bz of [-L * 0.26, L * 0.32]) {
+    const bogie = new T.Mesh(new T.BoxGeometry(2.1, 0.44, 3.1), darkMat)
+    bogie.position.set(0, 0.52, bz)
     g.add(bogie)
+    for (const wz of [-0.95, 0.95]) {
+      for (const wx of [-0.75, 0.75]) {
+        const wheel = new T.Mesh(new T.CylinderGeometry(0.44, 0.44, 0.14, 16), wheelMat)
+        wheel.rotation.z = Math.PI / 2
+        wheel.position.set(wx, 0.44, bz + wz)
+        g.add(wheel)
+      }
+    }
   }
 
-  // Streamlined KTX-Sancheon aerodynamic nose (built from tapered segments pointing toward -Z)
-  const noseSegments = 5
-  const segLen = noseLen / noseSegments
-  for (let i = 0; i < noseSegments; i++) {
-    const t0 = i / noseSegments
-    const t1 = (i + 1) / noseSegments
-    const tm = (t0 + t1) * 0.5
-    const segW = W * (1 - 0.42 * tm * tm)
-    const segH = (H - F) * (1 - 0.68 * Math.pow(tm, 1.35))
-    const segY = F + segH * 0.46 - tm * 0.12
-    const segZ = -L / 2 + noseLen - (i + 0.5) * segLen
-    const seg = new T.Mesh(new T.BoxGeometry(segW, Math.max(0.35, segH), segLen + 0.06), bodyMat)
-    seg.position.set(0, segY, segZ)
-    g.add(seg)
+  // Smooth extruded aerodynamic KTX-Sancheon bullet nose (sits cleanly below cab eye-line)
+  const noseShape = new T.Shape()
+  noseShape.moveTo(0, 0) // bottom rear (at z = -L/2 + 5.8)
+  noseShape.lineTo(5.8, 0.08) // sleek pointed front tip (at z = -L/2)
+  noseShape.quadraticCurveTo(5.65, 0.52, 4.4, 0.78) // rounded bullet nose tip
+  noseShape.quadraticCurveTo(3.2, 0.96, 2.0, 1.04) // front hood below windshield
+  noseShape.lineTo(0, 1.04)
+  noseShape.closePath()
+  const noseGeo = new T.ExtrudeGeometry(noseShape, {
+    depth: W * 0.92,
+    bevelEnabled: true,
+    bevelThickness: 0.14,
+    bevelSize: 0.12,
+    bevelSegments: 4,
+  })
+  noseGeo.rotateY(Math.PI / 2)
+  noseGeo.translate(-(W * 0.92) / 2, F - 0.12, -L / 2 + 5.8)
+  const smoothNose = new T.Mesh(noseGeo, bodyMat)
+  g.add(smoothNose)
 
-    // Tapered Korail blue side accent on nose
-    const ns = new T.Mesh(new T.BoxGeometry(segW + 0.025, 0.32 * (1 - tm * 0.4), segLen + 0.05), blueMat)
-    ns.position.set(0, F + 0.32 - tm * 0.18, segZ)
-    g.add(ns)
-  }
+  // Aerodynamic Korail royal blue stripe wrapping smoothly along nose sides
+  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.96, 0.34, 4.8), blueMat)
+  noseStripe.position.set(0, F + 0.24, -L / 2 + 3.2)
+  g.add(noseStripe)
 
-  // Raked wrap-around cockpit windshield
-  const windshield = new T.Mesh(new T.BoxGeometry(W * 0.78, 0.92, 1.9), glassMat)
-  windshield.position.set(0, F + 1.55, -L / 2 + 3.4)
-  windshield.rotation.x = 0.58
-  g.add(windshield)
+  // Cab roof fairing above windshield
+  const cabRoof = new T.Mesh(new T.BoxGeometry(W * 0.88, 0.24, 2.6), bodyMat)
+  cabRoof.position.set(0, H - 0.06, -L / 2 + 4.55)
+  g.add(cabRoof)
 
-  // LED Headlights (front) or Taillights (rear)
+  // Exterior raked wrap-around windshield + sleek side cheeks (hidden when inside cab)
+  const extWindshield = new T.Mesh(new T.BoxGeometry(W * 0.86, 1.48, 0.1), glassMat)
+  extWindshield.position.set(0, F + 1.56, -L / 2 + 3.35)
+  extWindshield.rotation.x = 0.66
+  g.add(extWindshield)
+
+  // LED Headlights / Taillights
   const lampColor = isFront ? 0xf8fbff : 0xff2b3d
   const lampMat = new T.MeshBasicMaterial({ color: lampColor })
   for (const side of [-1, 1]) {
-    const lamp = new T.Mesh(new T.BoxGeometry(0.42, 0.16, 0.12), lampMat)
-    lamp.position.set(side * 0.72, F + 0.42, -L / 2 + 0.45)
+    const lamp = new T.Mesh(new T.BoxGeometry(0.46, 0.16, 0.12), lampMat)
+    lamp.position.set(side * 0.68, F + 0.34, -L / 2 + 0.35)
     g.add(lamp)
   }
 
-  // Pantograph on roof
-  const pantoMat = new T.MeshStandardMaterial({ color: 0x3b4452, metalness: 0.7, roughness: 0.35 })
-  const pantoBase = new T.Mesh(new T.BoxGeometry(1.1, 0.14, 1.5), pantoMat)
-  pantoBase.position.set(0, H + 0.28, L * 0.24)
+  // Pantograph with ceramic insulators on roof
+  const pantoMat = new T.MeshStandardMaterial({ color: 0x64748b, metalness: 0.75, roughness: 0.3 })
+  const insMat = new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35 })
+  const pantoBase = new T.Mesh(new T.BoxGeometry(1.15, 0.14, 1.5), pantoMat)
+  pantoBase.position.set(0, H + 0.26, L * 0.24)
   g.add(pantoBase)
-  const pantoArm = new T.Mesh(new T.BoxGeometry(0.1, 0.95, 0.1), pantoMat)
+  for (const ix of [-0.4, 0.4]) {
+    for (const iz of [-0.5, 0.5]) {
+      const ins = new T.Mesh(new T.CylinderGeometry(0.06, 0.08, 0.22, 8), insMat)
+      ins.position.set(ix, H + 0.2, L * 0.24 + iz)
+      g.add(ins)
+    }
+  }
+  const pantoArm = new T.Mesh(new T.BoxGeometry(0.09, 1.0, 0.09), pantoMat)
   pantoArm.position.set(0, H + 0.75, L * 0.24)
-  pantoArm.rotation.x = 0.45
+  pantoArm.rotation.x = 0.42
   g.add(pantoArm)
-  const pantoPan = new T.Mesh(new T.BoxGeometry(1.45, 0.06, 0.22), pantoMat)
-  pantoPan.position.set(0, H + 1.18, L * 0.22)
+  const pantoPan = new T.Mesh(new T.BoxGeometry(1.5, 0.06, 0.24), pantoMat)
+  pantoPan.position.set(0, H + 1.22, L * 0.22)
   g.add(pantoPan)
 
-  // Driver Cab interior console (visible when camera is inside front cab)
+  // Detailed Driver Cab Interior (open panoramic frame + illuminated TCMS/TVM desk + wipers)
   const handlePivot = new T.Group()
+  const cabInterior = new T.Group()
   if (isFront) {
-    const deskMat = new T.MeshStandardMaterial({ color: 0x1a2332, roughness: 0.55, metalness: 0.2 })
-    const desk = new T.Mesh(new T.BoxGeometry(W * 0.74, 0.56, 0.95), deskMat)
-    desk.position.set(0, F + 0.68, -L / 2 + 3.55)
-    g.add(desk)
+    const deskMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.25 })
+    const trimMat = new T.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.35 })
 
-    // TVM-430 glowing instrument cluster on cab console
-    const tvmScreen = new T.Mesh(
-      new T.PlaneGeometry(0.72, 0.24),
-      new T.MeshBasicMaterial({ color: 0x0ea5e9 })
+    // Low-profile KTX dashboard sitting cleanly below eye level (top at F + 1.02)
+    const desk = new T.Mesh(new T.BoxGeometry(W * 0.84, 0.42, 0.92), deskMat)
+    desk.position.set(0, F + 0.80, -L / 2 + 3.85)
+    cabInterior.add(desk)
+
+    // Glare hood & illuminated TCMS / TVM-430 3-screen instrument fascia
+    const fascia = new T.Mesh(
+      new T.PlaneGeometry(1.42, 0.36),
+      new T.MeshBasicMaterial({ map: cabDisplayTex })
     )
-    tvmScreen.position.set(0, F + 1.0, -L / 2 + 3.12)
-    tvmScreen.rotation.x = -0.35
-    g.add(tvmScreen)
+    fascia.position.set(0, F + 1.18, -L / 2 + 3.68)
+    fascia.rotation.x = -0.22
+    cabInterior.add(fascia)
 
-    // Master controller handle (rotates dynamically with notch)
-    handlePivot.position.set(-0.34, F + 0.98, -L / 2 + 3.65)
-    const leverMat = new T.MeshStandardMaterial({ color: 0xdbe4f0, metalness: 0.65, roughness: 0.25 })
-    const stem = new T.Mesh(new T.CylinderGeometry(0.018, 0.018, 0.18, 10), leverMat)
+    const hood = new T.Mesh(new T.BoxGeometry(1.54, 0.05, 0.32), trimMat)
+    hood.position.set(0, F + 1.38, -L / 2 + 3.58)
+    cabInterior.add(hood)
+
+    // Slender left & right A-pillars framing the panoramic windshield
+    for (const side of [-1, 1]) {
+      const pillar = new T.Mesh(new T.BoxGeometry(0.11, 1.45, 0.14), trimMat)
+      pillar.position.set(side * 1.16, F + 1.62, -L / 2 + 3.55)
+      pillar.rotation.x = 0.56
+      cabInterior.add(pillar)
+    }
+
+    // Upper windshield sun-visor bar
+    const brow = new T.Mesh(new T.BoxGeometry(2.38, 0.12, 0.28), trimMat)
+    brow.position.set(0, F + 2.26, -L / 2 + 3.92)
+    cabInterior.add(brow)
+
+    // Twin windshield wipers resting along lower edge
+    for (const wx of [-0.42, 0.42]) {
+      const wiper = new T.Mesh(new T.BoxGeometry(0.58, 0.024, 0.024), trimMat)
+      wiper.position.set(wx, F + 1.24, -L / 2 + 3.22)
+      wiper.rotation.z = 0.08
+      cabInterior.add(wiper)
+    }
+
+    // Moving master controller lever on left of console
+    handlePivot.position.set(-0.56, F + 1.02, -L / 2 + 3.98)
+    const leverMat = new T.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.2 })
+    const stem = new T.Mesh(new T.CylinderGeometry(0.016, 0.016, 0.18, 10), leverMat)
     stem.position.y = 0.09
     handlePivot.add(stem)
-    const grip = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 0.22, 12), new T.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 }))
+    const grip = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 0.24, 12), trimMat)
     grip.rotation.z = Math.PI / 2
     grip.position.y = 0.18
     handlePivot.add(grip)
-    g.add(handlePivot)
+    cabInterior.add(handlePivot)
+
+    g.add(cabInterior)
   } else {
-    // Rear power car faces +Z
     g.rotation.y = Math.PI
   }
 
-  return { group: g, handle: handlePivot }
+  return { group: g, handle: handlePivot, cabInterior, extWindshield }
 }
 
-function makePassengerCoach(spec: KtxTrainSpec, withInterior: boolean): T.Group {
+function makePassengerCoach(spec: KtxTrainSpec, withInterior: boolean, bulkheadTex: T.CanvasTexture): T.Group {
   const g = new T.Group()
   const c = spec.colors
   const L = spec.coachLength
@@ -149,95 +251,138 @@ function makePassengerCoach(spec: KtxTrainSpec, withInterior: boolean): T.Group 
   const H = spec.height
   const F = spec.floorHeight
 
-  const bodyMat = new T.MeshStandardMaterial({ color: c.body, roughness: 0.3, metalness: 0.22 })
-  const blueMat = new T.MeshStandardMaterial({ color: c.blueStripe, roughness: 0.32, metalness: 0.2 })
-  const bandMat = new T.MeshStandardMaterial({ color: c.windowBand, roughness: 0.18, metalness: 0.45 })
-  const darkMat = new T.MeshStandardMaterial({ color: c.underframe, roughness: 0.72, metalness: 0.35 })
+  const bodyMat = new T.MeshPhysicalMaterial({
+    color: c.body,
+    roughness: 0.24,
+    metalness: 0.15,
+    clearcoat: 0.8,
+  })
+  const blueMat = new T.MeshPhysicalMaterial({ color: c.blueStripe, roughness: 0.26, metalness: 0.2, clearcoat: 0.7 })
+  const bandMat = new T.MeshPhysicalMaterial({ color: 0x162942, roughness: 0.1, metalness: 0.3, clearcoat: 1.0 })
+  const darkMat = new T.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.65, metalness: 0.4 })
 
   if (withInterior) {
-    // Hollow shell so passenger/window cameras can sit inside and look out
-    const floorMesh = new T.Mesh(
-      new T.BoxGeometry(W - 0.16, 0.16, L),
-      new T.MeshStandardMaterial({ color: c.floor, roughness: 0.75 })
-    )
+    // Warm, well-lit KTX-Sancheon Car 1 cabin
+    const wallMat = new T.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 })
+    const floorMat = new T.MeshStandardMaterial({ color: 0x566272, roughness: 0.8 })
+    const aisleMat = new T.MeshStandardMaterial({ color: 0x314b6e, roughness: 0.85 })
+    const rackMat = new T.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.35 })
+
+    const floorMesh = new T.Mesh(new T.BoxGeometry(W - 0.14, 0.16, L), floorMat)
     floorMesh.position.set(0, F, 0)
     g.add(floorMesh)
 
-    const ceiling = new T.Mesh(
-      new T.BoxGeometry(W - 0.16, 0.18, L),
-      new T.MeshStandardMaterial({ color: c.interiorWall, roughness: 0.5 })
-    )
-    ceiling.position.set(0, H - 0.1, 0)
+    const aisle = new T.Mesh(new T.BoxGeometry(0.62, 0.02, L - 1.0), aisleMat)
+    aisle.position.set(0, F + 0.09, 0)
+    g.add(aisle)
+
+    const ceiling = new T.Mesh(new T.BoxGeometry(W - 0.14, 0.18, L), wallMat)
+    ceiling.position.set(0, H - 0.08, 0)
     g.add(ceiling)
 
-    // Ceiling LED strip
-    const led = new T.Mesh(
-      new T.BoxGeometry(0.32, 0.04, L - 1.2),
-      new T.MeshBasicMaterial({ color: 0xf0f6ff })
-    )
-    led.position.set(0, H - 0.21, 0)
-    g.add(led)
+    // Twin bright recessed ceiling LED light strips
+    const ledMat = new T.MeshBasicMaterial({ color: 0xf8fbff })
+    for (const lx of [-0.42, 0.42]) {
+      const led = new T.Mesh(new T.BoxGeometry(0.16, 0.03, L - 1.6), ledMat)
+      led.position.set(lx, H - 0.18, 0)
+      g.add(led)
+    }
 
-    // Lower side walls + upper roof rails (leaving window opening clear)
+    // Interior warm cabin lighting so passenger & window views are crisp and luminous!
+    for (const lz of [-4.5, 4.5]) {
+      const light = new T.PointLight(0xf4f8ff, 3.2, 14, 1.4)
+      light.position.set(0, H - 0.35, lz)
+      g.add(light)
+    }
+
+    // Side walls with large panoramic KTX windows + overhead luggage racks
     for (const side of [-1, 1]) {
-      const lowerWall = new T.Mesh(new T.BoxGeometry(0.12, 0.92, L), bodyMat)
-      lowerWall.position.set(side * (W / 2 - 0.06), F + 0.46, 0)
+      const lowerWall = new T.Mesh(new T.BoxGeometry(0.12, 0.86, L), wallMat)
+      lowerWall.position.set(side * (W / 2 - 0.06), F + 0.43, 0)
       g.add(lowerWall)
 
-      const upperWall = new T.Mesh(new T.BoxGeometry(0.12, 0.45, L), bodyMat)
-      upperWall.position.set(side * (W / 2 - 0.06), H - 0.28, 0)
+      const upperWall = new T.Mesh(new T.BoxGeometry(0.12, 0.42, L), wallMat)
+      upperWall.position.set(side * (W / 2 - 0.06), H - 0.25, 0)
       g.add(upperWall)
 
-      const stripe = new T.Mesh(new T.BoxGeometry(0.03, 0.46, L), blueMat)
-      stripe.position.set(side * (W / 2 + 0.01), F + 0.32, 0)
+      const stripe = new T.Mesh(new T.BoxGeometry(0.03, 0.48, L), blueMat)
+      stripe.position.set(side * (W / 2 + 0.01), F + 0.34, 0)
       g.add(stripe)
 
-      // Window mullions every 2.0m
-      for (let z = -L / 2 + 1; z <= L / 2 - 1; z += 2.1) {
-        const pillar = new T.Mesh(new T.BoxGeometry(0.14, 1.05, 0.26), bandMat)
-        pillar.position.set(side * (W / 2 - 0.06), F + 1.42, z)
+      // Overhead luggage rack
+      const rack = new T.Mesh(new T.BoxGeometry(0.56, 0.05, L - 1.6), rackMat)
+      rack.position.set(side * (W / 2 - 0.36), H - 0.54, 0)
+      g.add(rack)
+
+      // Slim window pillars every 2.2 m
+      for (let z = -L / 2 + 1.1; z <= L / 2 - 1.1; z += 2.2) {
+        const pillar = new T.Mesh(new T.BoxGeometry(0.13, 1.16, 0.22), wallMat)
+        pillar.position.set(side * (W / 2 - 0.06), F + 1.44, z)
         g.add(pillar)
       }
     }
 
-    // 2+2 KTX reclining seats inside coach
-    const seatMat = new T.MeshStandardMaterial({ color: c.seatEconomy, roughness: 0.75 })
-    const headMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 })
-    for (let z = -L / 2 + 2.2; z <= L / 2 - 2.2; z += 1.08) {
-      for (const sx of [-0.95, -0.48, 0.48, 0.95]) {
-        const cushion = new T.Mesh(new T.BoxGeometry(0.42, 0.14, 0.44), seatMat)
+    // Front & rear cabin bulkhead doors + illuminated LED route sign
+    const bulkhead = new T.Mesh(new T.BoxGeometry(W - 0.18, H - F, 0.14), wallMat)
+    bulkhead.position.set(0, F + (H - F) / 2, -L / 2 + 0.3)
+    g.add(bulkhead)
+
+    const doorGlass = new T.Mesh(
+      new T.BoxGeometry(0.76, 1.85, 0.16),
+      new T.MeshStandardMaterial({ color: 0x334155, roughness: 0.2, metalness: 0.5 })
+    )
+    doorGlass.position.set(0, F + 1.0, -L / 2 + 0.3)
+    g.add(doorGlass)
+
+    const sign = new T.Mesh(new T.PlaneGeometry(1.18, 0.22), new T.MeshBasicMaterial({ map: bulkheadTex }))
+    sign.position.set(0, H - 0.34, -L / 2 + 0.39)
+    g.add(sign)
+
+    // 2+2 KTX-Sancheon reclining blue seats with white antimacassar headrest covers & armrests
+    const seatMat = new T.MeshStandardMaterial({ color: c.seatEconomy, roughness: 0.72 })
+    const headMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 })
+    const armMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+
+    for (let z = -L / 2 + 2.1; z <= L / 2 - 2.1; z += 1.06) {
+      for (const sx of [-0.94, -0.46, 0.46, 0.94]) {
+        const cushion = new T.Mesh(new T.BoxGeometry(0.43, 0.13, 0.46), seatMat)
         cushion.position.set(sx, F + 0.44, z)
         g.add(cushion)
-        const back = new T.Mesh(new T.BoxGeometry(0.42, 0.72, 0.12), seatMat)
-        back.position.set(sx, F + 0.82, z + 0.18)
-        back.rotation.x = 0.12
+        const back = new T.Mesh(new T.BoxGeometry(0.43, 0.74, 0.11), seatMat)
+        back.position.set(sx, F + 0.84, z + 0.2)
+        back.rotation.x = 0.14
         g.add(back)
-        const cover = new T.Mesh(new T.BoxGeometry(0.36, 0.18, 0.13), headMat)
-        cover.position.set(sx, F + 1.12, z + 0.21)
+        const cover = new T.Mesh(new T.BoxGeometry(0.37, 0.19, 0.12), headMat)
+        cover.position.set(sx, F + 1.14, z + 0.23)
         g.add(cover)
+      }
+      for (const ax of [-0.7, 0.7]) {
+        const arm = new T.Mesh(new T.BoxGeometry(0.05, 0.06, 0.36), armMat)
+        arm.position.set(ax, F + 0.62, z)
+        g.add(arm)
       }
     }
   } else {
-    // Lightweight solid coach for external cars (fast rendering)
-    const box = new T.Mesh(new T.BoxGeometry(W, H - F, L - 0.28), bodyMat)
+    // Sleek exterior passenger coach
+    const box = new T.Mesh(new T.BoxGeometry(W, H - F, L - 0.26), bodyMat)
     box.position.set(0, F + (H - F) / 2, 0)
     g.add(box)
 
-    const band = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.82, L - 0.5), bandMat)
-    band.position.set(0, F + 1.42, 0)
+    const band = new T.Mesh(new T.BoxGeometry(W + 0.03, 0.86, L - 0.46), bandMat)
+    band.position.set(0, F + 1.44, 0)
     g.add(band)
 
-    const stripe = new T.Mesh(new T.BoxGeometry(W + 0.04, 0.48, L - 0.26), blueMat)
-    stripe.position.set(0, F + 0.36, 0)
+    const stripe = new T.Mesh(new T.BoxGeometry(W + 0.04, 0.5, L - 0.24), blueMat)
+    stripe.position.set(0, F + 0.38, 0)
     g.add(stripe)
   }
 
-  // Underframe & articulated gangway bellows
-  const under = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.48, L - 0.6), darkMat)
+  // Underframe & articulated gangway
+  const under = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.46, L - 0.55), darkMat)
   under.position.set(0, F - 0.28, 0)
   g.add(under)
 
-  const gangway = new T.Mesh(new T.BoxGeometry(2.15, 2.0, 0.42), darkMat)
+  const gangway = new T.Mesh(new T.BoxGeometry(2.15, 2.0, 0.44), darkMat)
   gangway.position.set(0, F + 1.1, L / 2)
   g.add(gangway)
 
@@ -248,37 +393,49 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   const root = new T.Group()
   const specs = carCenterOffsets(spec)
   const cars: T.Group[] = []
+  const cabDisplayTex = createCabDisplayTexture()
+  const bulkheadTex = makeBulkheadDisplayTexture()
+
   let masterHandle: T.Object3D = new T.Group()
+  let cabInterior: T.Group = new T.Group()
+  let frontExtWindshield: T.Mesh | null = null
 
   for (const c of specs) {
     if (c.isPower) {
       const isFront = c.index === 0
-      const { group, handle } = makePowerCar(spec, isFront)
-      if (isFront) masterHandle = handle
-      cars.push(group)
-      root.add(group)
+      const built = makePowerCar(spec, isFront, cabDisplayTex)
+      if (isFront) {
+        masterHandle = built.handle
+        cabInterior = built.cabInterior
+        frontExtWindshield = built.extWindshield
+      }
+      cars.push(built.group)
+      root.add(built.group)
     } else {
-      const coach = makePassengerCoach(spec, c.index === 1)
+      const coach = makePassengerCoach(spec, c.index === 1, bulkheadTex)
       cars.push(coach)
       root.add(coach)
     }
   }
 
-  // Dual high-speed LED headlights on front power car
-  const headlightL = new T.SpotLight(0xf0f7ff, 220, 260, 0.42, 0.55, 1.15)
-  const headlightR = new T.SpotLight(0xf0f7ff, 220, 260, 0.42, 0.55, 1.15)
-  headlightL.position.set(-0.7, spec.floorHeight + 0.5, -spec.powerCarLength / 2 + 0.4)
-  headlightR.position.set(0.7, spec.floorHeight + 0.5, -spec.powerCarLength / 2 + 0.4)
+  // Dual high-speed LED headlights
+  const headlightL = new T.SpotLight(0xf4f9ff, 260, 280, 0.45, 0.55, 1.1)
+  const headlightR = new T.SpotLight(0xf4f9ff, 260, 280, 0.45, 0.55, 1.1)
+  headlightL.position.set(-0.68, spec.floorHeight + 0.42, -spec.powerCarLength / 2 + 0.3)
+  headlightR.position.set(0.68, spec.floorHeight + 0.42, -spec.powerCarLength / 2 + 0.3)
   const targetL = new T.Object3D()
   const targetR = new T.Object3D()
-  targetL.position.set(-0.7, 0.8, -spec.powerCarLength / 2 - 90)
-  targetR.position.set(0.7, 0.8, -spec.powerCarLength / 2 - 90)
+  targetL.position.set(-0.68, 0.7, -spec.powerCarLength / 2 - 95)
+  targetR.position.set(0.68, 0.7, -spec.powerCarLength / 2 - 95)
   cars[0].add(headlightL, targetL, headlightR, targetR)
   headlightL.target = targetL
   headlightR.target = targetR
 
-  const euler = new T.Euler(0, 0, 0, 'YXZ')
+  const setCabMode = (inCab: boolean) => {
+    if (frontExtWindshield) frontExtWindshield.visible = !inCab
+  }
 
+  const euler = new T.Euler(0, 0, 0, 'YXZ')
   const update = (course: Course, position: number, notch: number, _speedMs: number, inTunnel: boolean) => {
     for (let i = 0; i < specs.length; i++) {
       const c = specs[i]
@@ -288,14 +445,15 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
       euler.set(f.pitch, f.yaw, f.cant)
       car.quaternion.setFromEuler(euler)
     }
-    // Rotate master controller lever smoothly with notch (-8..5)
     masterHandle.rotation.x = -notch * 0.085
-    const lampPower = inTunnel ? 380 : 120
+    const lampPower = inTunnel ? 420 : 120
     headlightL.intensity = lampPower
     headlightR.intensity = lampPower
   }
 
   const dispose = () => {
+    cabDisplayTex.dispose()
+    bulkheadTex.dispose()
     root.traverse((obj) => {
       if (obj instanceof T.Mesh) {
         obj.geometry.dispose()
@@ -305,5 +463,5 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
     })
   }
 
-  return { root, cars, specs, masterHandle, headlightL, headlightR, update, dispose }
+  return { root, cars, specs, masterHandle, headlightL, headlightR, cabInterior, setCabMode, update, dispose }
 }
