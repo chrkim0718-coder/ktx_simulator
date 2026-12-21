@@ -451,37 +451,46 @@ function makePowerCar(
   noseHull.castShadow = true
   extShell.add(noseHull)
 
-  // Flush raked wrap-around smoked cockpit windshield matching the exact loft slope
-  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.08, 2.05), glassMat)
-  extGlass.position.set(0, F + 1.62, -L / 2 + 4.82)
-  extGlass.rotation.x = 0.52
+  // Flush raked wrap-around smoked cockpit windshield + metallic bezel frame + exterior wiper arm
+  // Note: nose slopes DOWN toward -z, so negative rotation.x tilts +z up and -z down flush with the hull!
+  const extGlass = new T.Mesh(new T.BoxGeometry(W * 0.64, 0.07, 1.92), glassMat)
+  extGlass.position.set(0, F + 1.56, -L / 2 + 4.78)
+  extGlass.rotation.x = -0.36
   extShell.add(extGlass)
+  const extFrame = new T.Mesh(new T.BoxGeometry(W * 0.68, 0.05, 2.02), darkMat)
+  extFrame.position.set(0, F + 1.53, -L / 2 + 4.80)
+  extFrame.rotation.x = -0.36
+  extShell.add(extFrame)
+  const extWiper = new T.Mesh(new T.BoxGeometry(0.03, 0.03, 0.78), darkMat)
+  extWiper.position.set(0.18, F + 1.52, -L / 2 + 4.45)
+  extWiper.rotation.set(-0.36, -0.32, 0)
+  extShell.add(extWiper)
 
   // Tapered Korail blue nose side swoosh flush with lower nose
-  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.28, 3.8), blueMat)
-  noseStripe.position.set(0, F + 0.42, -L / 2 + 4.2)
+  const noseStripe = new T.Mesh(new T.BoxGeometry(W * 0.74, 0.24, 3.2), blueMat)
+  noseStripe.position.set(0, F + 0.38, -L / 2 + 4.45)
   extShell.add(noseStripe)
 
-  // Recessed dual LED headlight / taillight pods + front coupler hatch seam + Korail emblem badge
+  // Recessed dual LED headlight / taillight pods tucked flush inside aerodynamic nose contours
   const lampColor = isFront ? 0xffffff : 0xff2b3d
   const lampMat = new T.MeshBasicMaterial({ color: lampColor })
   for (const side of [-1, 1]) {
-    const pod = new T.Mesh(new T.BoxGeometry(0.46, 0.20, 0.22), darkMat)
-    pod.position.set(side * 0.56, F + 0.54, -L / 2 + 1.35)
-    pod.rotation.y = side * -0.25
+    const pod = new T.Mesh(new T.BoxGeometry(0.32, 0.16, 0.28), darkMat)
+    pod.position.set(side * 0.36, F + 0.44, -L / 2 + 1.72)
+    pod.rotation.set(-0.18, side * -0.32, 0)
     extShell.add(pod)
-    const lamp = new T.Mesh(new T.BoxGeometry(0.36, 0.12, 0.08), lampMat)
-    lamp.position.set(side * 0.56, F + 0.54, -L / 2 + 1.23)
-    lamp.rotation.y = side * -0.25
+    const lamp = new T.Mesh(new T.BoxGeometry(0.24, 0.10, 0.08), lampMat)
+    lamp.position.set(side * 0.36, F + 0.44, -L / 2 + 1.58)
+    lamp.rotation.set(-0.18, side * -0.32, 0)
     extShell.add(lamp)
   }
-  // Front nose coupler hatch outline & Korail blue emblem nose crest
-  const couplerHatch = new T.Mesh(new T.BoxGeometry(0.66, 0.24, 0.08), darkMat)
-  couplerHatch.position.set(0, F + 0.30, -L / 2 + 0.52)
+  // Front nose coupler hatch seam & Korail blue emblem nose crest (flush with nose slope)
+  const couplerHatch = new T.Mesh(new T.BoxGeometry(0.42, 0.18, 0.08), darkMat)
+  couplerHatch.position.set(0, F + 0.24, -L / 2 + 0.76)
   extShell.add(couplerHatch)
-  const emblem = new T.Mesh(new T.BoxGeometry(0.54, 0.14, 0.06), blueMat)
-  emblem.position.set(0, F + 0.86, -L / 2 + 1.95)
-  emblem.rotation.x = 0.42
+  const emblem = new T.Mesh(new T.BoxGeometry(0.42, 0.12, 0.05), blueMat)
+  emblem.position.set(0, F + 0.72, -L / 2 + 2.38)
+  emblem.rotation.x = -0.34
   extShell.add(emblem)
 
   // Driver side cab access doors + brushed stainless vertical handrails
@@ -643,13 +652,18 @@ function makePassengerCoach(
     g.add(hvac)
   }
 
-  // Underframe equipment + articulated Jacobs bogie at car joint
-  const under = new T.Mesh(new T.BoxGeometry(W * 0.8, 0.44, L - 0.8), darkMat)
+  // Underframe VVVF traction equipment boxes + articulated Jacobs bogie + smooth inter-car diaphragm
+  const under = new T.Mesh(new T.BoxGeometry(W * 0.82, 0.48, L - 0.7), darkMat)
   under.position.set(0, F - 0.26, 0)
   g.add(under)
+  for (const ez of [-4.2, 0, 4.2]) {
+    const eqBox = new T.Mesh(new T.BoxGeometry(W * 0.86, 0.42, 2.4), steelMat)
+    eqBox.position.set(0, F - 0.28, ez)
+    g.add(eqBox)
+  }
 
-  const gangway = new T.Mesh(new T.BoxGeometry(2.32, 2.08, 0.46), darkMat)
-  gangway.position.set(0, F + 1.12, L / 2)
+  const gangway = new T.Mesh(new T.BoxGeometry(2.38, 2.14, 0.52), darkMat)
+  gangway.position.set(0, F + 1.14, L / 2)
   g.add(gangway)
 
   addDetailedBogie(g, L / 2, darkMat, wheelMat, steelMat)

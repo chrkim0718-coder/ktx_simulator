@@ -41,7 +41,7 @@ try {
   // Launch manual drive at Seoul Station (doors open, stopped)
   await page.click('#start-drive')
   await page.waitForSelector('#hud-speed')
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(2800)
 
   // 2) All 4 KTX Stations in exterior view
   const stationFiles = [

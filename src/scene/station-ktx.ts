@@ -13,6 +13,51 @@ const PASSENGER_MODELS = [
   '/models/passengers/character-male-d.glb',
 ]
 const gltfLoader = new GLTFLoader()
+const glbTemplateCache = new Map<string, Promise<T.Group>>()
+
+function loadGlbTemplate(url: string): Promise<T.Group> {
+  let p = glbTemplateCache.get(url)
+  if (!p) {
+    p = new Promise<T.Group>((resolve, reject) => {
+      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject)
+    })
+    glbTemplateCache.set(url, p)
+  }
+  return p
+}
+
+/**
+ * Loads a Sketchfab GLB, clones it, auto-normalizes its scale to `targetHeightM`,
+ * aligns its bottom flush with y=0 and centers X/Z, then mounts it into `parent`.
+ */
+function placeNormalizedGlb(
+  parent: T.Group,
+  url: string,
+  targetHeightM: number,
+  pos: [number, number, number],
+  rotY = 0
+) {
+  loadGlbTemplate(url)
+    .then((template) => {
+      const clone = template.clone(true)
+      const box = new T.Box3().setFromObject(clone)
+      const size = new T.Vector3()
+      const center = new T.Vector3()
+      box.getSize(size)
+      box.getCenter(center)
+      const h = Math.max(0.001, size.y)
+      const scale = targetHeightM / h
+
+      const wrapper = new T.Group()
+      clone.scale.setScalar(scale)
+      clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale)
+      wrapper.add(clone)
+      wrapper.position.set(pos[0], pos[1], pos[2])
+      wrapper.rotation.y = rotY
+      parent.add(wrapper)
+    })
+    .catch(() => {})
+}
 
 function createStationSignTexture(nameKo: string, nameEn: string, code: string): T.CanvasTexture {
   const canvas = document.createElement('canvas')
@@ -78,58 +123,6 @@ function createCarNumberTexture(num: number): T.CanvasTexture {
   ctx.font = 'bold 20px monospace'
   ctx.fillText(`CAR ${num}`, 80, 82)
   const tex = new T.CanvasTexture(c)
-  tex.colorSpace = T.SRGBColorSpace
-  return tex
-}
-
-function createOldSeoulBrickTexture(): T.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 256
-  const ctx = c.getContext('2d')!
-  // Historic red brick masonry
-  ctx.fillStyle = '#8b3a2e'
-  ctx.fillRect(0, 0, 512, 256)
-  ctx.fillStyle = '#732c22'
-  for (let y = 0; y < 256; y += 8) {
-    const off = (y / 8) % 2 === 0 ? 0 : 12
-    for (let x = off; x < 512; x += 24) {
-      ctx.fillRect(x, y, 21, 6)
-    }
-  }
-  // White granite horizontal stone bands & pilasters
-  ctx.fillStyle = '#d6cfc2'
-  ctx.fillRect(0, 0, 512, 18)
-  ctx.fillRect(0, 122, 512, 14)
-  ctx.fillRect(0, 236, 512, 20)
-  for (let x = 0; x < 512; x += 64) {
-    ctx.fillStyle = '#cdc5b6'
-    ctx.fillRect(x, 0, 10, 256)
-    // Classical arched windows (2 rows)
-    for (const wy of [42, 158]) {
-      ctx.fillStyle = '#e2dcd0'
-      ctx.beginPath()
-      ctx.arc(x + 37, wy + 18, 17, Math.PI, 0)
-      ctx.lineTo(x + 54, wy + 62)
-      ctx.lineTo(x + 20, wy + 62)
-      ctx.closePath()
-      ctx.fill()
-      ctx.fillStyle = '#1e293b'
-      ctx.beginPath()
-      ctx.arc(x + 37, wy + 19, 13, Math.PI, 0)
-      ctx.lineTo(x + 50, wy + 58)
-      ctx.lineTo(x + 24, wy + 58)
-      ctx.closePath()
-      ctx.fill()
-      // Warm interior window glow
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)'
-      ctx.fillRect(x + 26, wy + 22, 22, 34)
-    }
-  }
-  const tex = new T.CanvasTexture(c)
-  tex.wrapS = T.RepeatWrapping
-  tex.wrapT = T.RepeatWrapping
-  tex.repeat.set(2, 1)
   tex.colorSpace = T.SRGBColorSpace
   return tex
 }
@@ -211,33 +204,6 @@ function createStorywaySignTexture(): T.CanvasTexture {
   ctx.font = 'bold 54px -apple-system, BlinkMacSystemFont, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText('STORYWAY  편의점', 256, 68)
-  const tex = new T.CanvasTexture(c)
-  tex.colorSpace = T.SRGBColorSpace
-  return tex
-}
-
-function createVendingTexture(): T.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = 256
-  c.height = 384
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#e2e8f0'
-  ctx.fillRect(0, 0, 256, 384)
-  // Backlit drink display window
-  ctx.fillStyle = '#0f172a'
-  ctx.fillRect(16, 20, 224, 190)
-  const cols = ['#ef4444', '#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#0ea5e9']
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 6; col++) {
-      ctx.fillStyle = cols[(row * 3 + col) % cols.length]
-      ctx.fillRect(26 + col * 34, 34 + row * 44, 22, 32)
-    }
-  }
-  // Card terminal & pickup chute
-  ctx.fillStyle = '#334155'
-  ctx.fillRect(184, 226, 48, 42)
-  ctx.fillStyle = '#1e293b'
-  ctx.fillRect(24, 288, 208, 70)
   const tex = new T.CanvasTexture(c)
   tex.colorSpace = T.SRGBColorSpace
   return tex
@@ -493,17 +459,13 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
       story.add(sSign)
       group.add(story)
 
-      // 2) Illuminated Beverage Vending Machines (2 units)
-      const vendMat = new T.MeshBasicMaterial({ map: createVendingTexture() })
-      const vendSideMat = new T.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.3 })
-      for (const vz of [len * 0.09, len * 0.09 + 1.6]) {
-        const vm = new T.Mesh(
-          new T.BoxGeometry(0.95, 1.95, 1.25),
-          [vendSideMat, vendMat, vendSideMat, vendSideMat, vendSideMat, vendSideMat]
-        )
-        vm.position.set(px + 1.8, platformH + 0.98, vz)
-        group.add(vm)
-      }
+      // 2) Real Sketchfab 3D Vending Machines (.glb) & 3-Lane Ticket Gates (.glb) & Escalator (.glb) placed along active platform zone!
+      placeNormalizedGlb(group, '/models/stations/ticket-gates.glb', 1.15, [px + 0.5, platformH + 0.06, -48], 0)
+      placeNormalizedGlb(group, '/models/stations/vending-machine.glb', 2.05, [px + 1.8, platformH + 0.06, -42], -Math.PI / 2)
+      placeNormalizedGlb(group, '/models/stations/vending-machine.glb', 2.05, [px + 1.8, platformH + 0.06, -40.3], -Math.PI / 2)
+      placeNormalizedGlb(group, '/models/stations/escalator.glb', 4.5, [px + 1.1, platformH + 0.06, -58], 0)
+      placeNormalizedGlb(group, '/models/stations/vending-machine.glb', 2.05, [px + 1.8, platformH + 0.06, 18], -Math.PI / 2)
+      placeNormalizedGlb(group, '/models/stations/ticket-gates.glb', 1.15, [px + 0.5, platformH + 0.06, 24], 0)
 
       // 3) KTX Digital Route Information Totems (2 units)
       const totemMat = new T.MeshBasicMaterial({ map: createInfoTotemTexture(st.stop.name) })
@@ -547,27 +509,11 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
     concRoof.position.set(centerX + 4, roofH + 5.6, -18)
     group.add(concRoof)
 
-    // Iconic Old Seoul Station (구 서울역사 - 문화역서울284: detailed red-brick masonry + arched windows + copper dome!)
-    const oldStation = new T.Group()
-    oldStation.position.set(sideOffset + 22, 0, -28)
-    const brickTex = createOldSeoulBrickTexture()
-    const brickMat = new T.MeshStandardMaterial({ map: brickTex, roughness: 0.82 })
-    const stoneMat = new T.MeshStandardMaterial({ color: 0xd6cfc2, roughness: 0.78 })
-    const copperMat = new T.MeshStandardMaterial({ color: 0x3b7a6c, roughness: 0.42, metalness: 0.5 })
-
-    const mainHall = new T.Mesh(new T.BoxGeometry(22, 16, 46), brickMat)
-    mainHall.position.y = 8
-    oldStation.add(mainHall)
-    const cornice = new T.Mesh(new T.BoxGeometry(23, 1.4, 47), stoneMat)
-    cornice.position.y = 15.8
-    oldStation.add(cornice)
-    const dome = new T.Mesh(new T.SphereGeometry(8.5, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), copperMat)
-    dome.position.y = 16.2
-    oldStation.add(dome)
-    const lantern = new T.Mesh(new T.CylinderGeometry(1.4, 2.2, 4.2, 10), copperMat)
-    lantern.position.y = 25.4
-    oldStation.add(lantern)
-    group.add(oldStation)
+    // Real Sketchfab 3D Seoul Station Building (.glb) grounded on granite plaza across the boulevard!
+    const plaza = new T.Mesh(new T.BoxGeometry(46, 1.4, 52), concreteMat)
+    plaza.position.set(sideOffset + 52, -0.7, -24)
+    group.add(plaza)
+    placeNormalizedGlb(group, '/models/stations/seoul-station.glb', 24, [sideOffset + 52, -0.05, -24], -Math.PI / 2)
   } else if (st.stop.code === 'GMY') {
     // --- GWANGMYEONG STATION (광명역): Colossal Vaulted Underground/Semi-Underground Cavern Hall with Skylights ---
     const wallMat = new T.MeshStandardMaterial({ map: concTex, color: 0x64748b, roughness: 0.88 })
