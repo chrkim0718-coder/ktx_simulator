@@ -349,39 +349,39 @@ html, body, #app {
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 14px;
+  bottom: 8px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 
 .speed-cluster {
   position: relative;
-  width: 186px;
-  height: 126px;
-  background: var(--panel);
+  width: 158px;
+  height: 108px;
+  background: rgba(10, 22, 40, 0.68);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  backdrop-filter: blur(10px);
+  border-radius: 14px;
+  backdrop-filter: blur(8px);
   display: grid;
   place-items: center;
 }
 
 .speed-arc { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
-.speed-readout { text-align: center; margin-top: 14px; }
-.speed-num { font-size: 2.3rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
-.speed-unit { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
-.speed-sub { font-size: 0.7rem; color: var(--accent); margin-top: 4px; }
+.speed-readout { text-align: center; margin-top: 10px; }
+.speed-num { font-size: 1.95rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.speed-unit { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+.speed-sub { font-size: 0.66rem; color: var(--accent); margin-top: 3px; }
 
 .control-cluster {
   flex: 1;
-  max-width: 640px;
-  background: var(--panel);
+  max-width: 560px;
+  background: rgba(10, 22, 40, 0.66);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 10px 14px;
-  backdrop-filter: blur(10px);
+  border-radius: 14px;
+  padding: 7px 10px;
+  backdrop-filter: blur(8px);
 }
 
 .status-row {

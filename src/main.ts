@@ -235,6 +235,7 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
       else if (e.key === '3') world.setCameraMode('window')
       else if (e.key === '4') world.setCameraMode('exterior')
       else if (e.key === '5') world.setCameraMode('front')
+      else if (e.key === '6') world.setCameraMode('trackside')
     },
     { signal }
   )

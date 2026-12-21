@@ -12,7 +12,7 @@ import { buildKtxStation } from './station-ktx.ts'
 import { buildSeoulLandmarks } from './landmarks-seoul.ts'
 import { HdriSkyManager, SKY_PALETTES } from './sky.ts'
 
-export type CameraMode = 'cab' | 'passenger' | 'window' | 'exterior' | 'front'
+export type CameraMode = 'cab' | 'passenger' | 'window' | 'exterior' | 'front' | 'trackside'
 export type TimePreset = 'day' | 'sunset' | 'night'
 export type WeatherPreset = 'clear' | 'rain'
 
@@ -46,6 +46,7 @@ export class KtxWorld {
   private readonly highwayCars: { mesh: T.Group; d: number; laneX: number; speedMs: number }[] = []
   private readonly rainPoints: T.Points
   private opposingD = 1200
+  private tracksideD = 120
   private eyeOutside = 1
   private lastChunkCenter = -9999
   private startMs = performance.now()
@@ -167,32 +168,135 @@ export class KtxWorld {
   }
 
   private initHighwayTraffic() {
-    const colors = [0xe2e8f0, 0x1e293b, 0x3b82f6, 0x94a3b8, 0xdc2626, 0xf8fafc]
-    const headMat = new T.MeshBasicMaterial({ color: 0xfef9c3 })
-    const tailMat = new T.MeshBasicMaterial({ color: 0xef4444 })
-    const cabinMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.5 })
+    const paintColors = [0xf1f5f9, 0x1e293b, 0x2563eb, 0x64748b, 0xb91c1c, 0xd4d4d8, 0x0f172a]
+    const headMat = new T.MeshBasicMaterial({ color: 0xfffbeb })
+    const tailMat = new T.MeshBasicMaterial({ color: 0xff2b3d })
+    const glassMat = new T.MeshPhysicalMaterial({ color: 0x0f172a, roughness: 0.08, metalness: 0.3, clearcoat: 1.0 })
+    const tireMat = new T.MeshStandardMaterial({ color: 0x17191e, roughness: 0.85 })
+    const rimMat = new T.MeshStandardMaterial({ color: 0xdbe4ee, metalness: 0.88, roughness: 0.2 })
+    const bumperMat = new T.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.6 })
 
-    for (let i = 0; i < 12; i++) {
+    // Sculpted extruded sedan side-profile (shared geometry)
+    const sedanShape = new T.Shape()
+    sedanShape.moveTo(-2.3, 0.24)
+    sedanShape.lineTo(2.3, 0.24)
+    sedanShape.lineTo(2.26, 0.72) // front bumper
+    sedanShape.lineTo(1.18, 0.86) // hood
+    sedanShape.lineTo(0.45, 1.38) // raked windshield
+    sedanShape.lineTo(-0.85, 1.38) // roof
+    sedanShape.lineTo(-1.58, 0.92) // rear glass
+    sedanShape.lineTo(-2.26, 0.82) // trunk
+    sedanShape.closePath()
+    const sedanGeo = new T.ExtrudeGeometry(sedanShape, {
+      depth: 1.76,
+      bevelEnabled: true,
+      bevelThickness: 0.06,
+      bevelSize: 0.05,
+      bevelSegments: 3,
+    })
+    sedanGeo.rotateY(Math.PI / 2)
+    sedanGeo.translate(-0.88, 0, 0)
+
+    // Sculpted SUV side-profile
+    const suvShape = new T.Shape()
+    suvShape.moveTo(-2.4, 0.28)
+    suvShape.lineTo(2.4, 0.28)
+    suvShape.lineTo(2.36, 0.88)
+    suvShape.lineTo(1.22, 1.02)
+    suvShape.lineTo(0.55, 1.66)
+    suvShape.lineTo(-1.95, 1.64)
+    suvShape.lineTo(-2.36, 0.98)
+    suvShape.closePath()
+    const suvGeo = new T.ExtrudeGeometry(suvShape, {
+      depth: 1.88,
+      bevelEnabled: true,
+      bevelThickness: 0.07,
+      bevelSize: 0.05,
+      bevelSegments: 3,
+    })
+    suvGeo.rotateY(Math.PI / 2)
+    suvGeo.translate(-0.94, 0, 0)
+
+    const tireGeo = new T.CylinderGeometry(0.34, 0.34, 0.24, 14)
+    const rimGeo = new T.CylinderGeometry(0.21, 0.21, 0.25, 10)
+
+    for (let i = 0; i < 14; i++) {
       const car = new T.Group()
-      const bodyMat = new T.MeshStandardMaterial({ color: colors[i % colors.length], roughness: 0.3, metalness: 0.4 })
-      const body = new T.Mesh(new T.BoxGeometry(1.85, 0.72, 4.4), bodyMat)
-      body.position.y = 0.56
-      car.add(body)
-      const top = new T.Mesh(new T.BoxGeometry(1.55, 0.58, 2.2), cabinMat)
-      top.position.set(0, 1.16, 0.1)
-      car.add(top)
-      const hl = new T.Mesh(new T.BoxGeometry(1.5, 0.16, 0.08), headMat)
-      hl.position.set(0, 0.62, -2.22)
-      car.add(hl)
-      const tl = new T.Mesh(new T.BoxGeometry(1.5, 0.16, 0.08), tailMat)
-      tl.position.set(0, 0.62, 2.22)
-      car.add(tl)
+      const isBus = i % 5 === 0
+      const isSuv = !isBus && i % 2 === 1
+      const paintMat = new T.MeshPhysicalMaterial({
+        color: isBus ? 0x0284c7 : paintColors[i % paintColors.length],
+        roughness: 0.16,
+        metalness: 0.38,
+        clearcoat: 0.95,
+      })
+
+      if (isBus) {
+        // Sleek Korean Express Coach Bus (고속버스)
+        const hull = new T.Mesh(new T.BoxGeometry(2.48, 2.85, 11.4), paintMat)
+        hull.position.y = 1.78
+        hull.castShadow = true
+        car.add(hull)
+        const band = new T.Mesh(new T.BoxGeometry(2.52, 1.15, 10.6), glassMat)
+        band.position.y = 2.22
+        car.add(band)
+        const hl = new T.Mesh(new T.BoxGeometry(2.1, 0.24, 0.08), headMat)
+        hl.position.set(0, 0.92, -5.72)
+        car.add(hl)
+        const tl = new T.Mesh(new T.BoxGeometry(2.1, 0.26, 0.08), tailMat)
+        tl.position.set(0, 1.05, 5.72)
+        car.add(tl)
+        for (const wz of [-3.6, 3.2]) {
+          for (const wx of [-1.18, 1.18]) {
+            const tire = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 0.28, 14), tireMat)
+            tire.rotation.z = Math.PI / 2
+            tire.position.set(wx, 0.5, wz)
+            car.add(tire)
+          }
+        }
+      } else {
+        const body = new T.Mesh(isSuv ? suvGeo : sedanGeo, paintMat)
+        body.castShadow = true
+        car.add(body)
+
+        // Smoked cabin glass wrap
+        const glass = new T.Mesh(new T.BoxGeometry(isSuv ? 1.82 : 1.7, isSuv ? 0.54 : 0.46, isSuv ? 2.55 : 2.1), glassMat)
+        glass.position.set(0, isSuv ? 1.32 : 1.12, isSuv ? 0.32 : 0.18)
+        car.add(glass)
+
+        // Front grille + dual LED headlights + red taillight bar
+        const grille = new T.Mesh(new T.BoxGeometry(1.4, 0.28, 0.08), bumperMat)
+        grille.position.set(0, 0.56, isSuv ? -2.42 : -2.32)
+        car.add(grille)
+        for (const lx of [-0.62, 0.62]) {
+          const hl = new T.Mesh(new T.BoxGeometry(0.36, 0.14, 0.08), headMat)
+          hl.position.set(lx, 0.66, isSuv ? -2.43 : -2.33)
+          car.add(hl)
+        }
+        const tl = new T.Mesh(new T.BoxGeometry(1.56, 0.14, 0.08), tailMat)
+        tl.position.set(0, 0.72, isSuv ? 2.43 : 2.33)
+        car.add(tl)
+
+        // 4 wheels with alloy rims
+        for (const wz of [-1.42, 1.42]) {
+          for (const wx of [isSuv ? -0.94 : -0.88, isSuv ? 0.94 : 0.88]) {
+            const tire = new T.Mesh(tireGeo, tireMat)
+            tire.rotation.z = Math.PI / 2
+            tire.position.set(wx, 0.34, wz)
+            car.add(tire)
+            const rim = new T.Mesh(rimGeo, rimMat)
+            rim.rotation.z = Math.PI / 2
+            rim.position.set(wx, 0.34, wz)
+            car.add(rim)
+          }
+        }
+      }
 
       const forward = i % 2 === 0
       const laneX = forward ? 18 + (i % 3) * 3.8 : 29 + (i % 2) * 3.8
-      const speedMs = forward ? 26 + (i % 4) * 2.5 : -(27 + (i % 3) * 2.5)
+      const speedMs = forward ? 25 + (i % 4) * 2.5 : -(26 + (i % 3) * 2.5)
       this.scene.add(car)
-      this.highwayCars.push({ mesh: car, d: this.sim.position + (i - 2) * 140, laneX, speedMs })
+      this.highwayCars.push({ mesh: car, d: this.sim.position + (i - 2) * 125, laneX, speedMs })
     }
   }
 
@@ -219,6 +323,9 @@ export class KtxWorld {
     this.lookYaw = 0
     this.lookPitch = 0
     this.train.setCabMode(mode === 'cab')
+    if (mode === 'trackside') {
+      this.tracksideD = this.sim.position + Math.max(90, this.sim.speed * 4.5)
+    }
   }
 
   nudgeLook(dx: number, dy: number) {
@@ -385,14 +492,27 @@ export class KtxWorld {
     const swayX = Math.sin(nowSec * (3.1 + vAmp * 5)) * 0.011 * vAmp
 
     if (this.cameraMode === 'cab') {
-      localPos.set(swayX, spec.floorHeight + 1.60 + bobY, -spec.powerCarLength / 2 + 4.62)
+      // Positioned cleanly in driver's seat so the cobalt-blue sun visor, 3-pane windshield,
+      // brushed-silver arch cowl, 3 angled glowing monitors, and chrome levers frame the view!
+      localPos.set(swayX, spec.floorHeight + 1.66 + bobY, -spec.powerCarLength / 2 + 4.96)
       localTarget.set(
-        Math.sin(this.lookYaw) * 20,
-        spec.floorHeight + 1.18 + Math.sin(this.lookPitch) * 10,
-        -spec.powerCarLength / 2 - 42
+        Math.sin(this.lookYaw) * 18,
+        spec.floorHeight + 1.12 + Math.sin(this.lookPitch) * 10,
+        -spec.powerCarLength / 2 - 18
       )
       leadCar.localToWorld(localPos)
       leadCar.localToWorld(localTarget)
+    } else if (this.cameraMode === 'trackside') {
+      // Railfan trackside panning shot: camera waits ahead beside the track as KTX rockets past at 300 km/h!
+      if (this.sim.position - this.tracksideD > 160 || this.tracksideD - this.sim.position > 650) {
+        this.tracksideD = this.sim.position + Math.max(120, this.sim.speed * 4.2)
+      }
+      const tf = this.course.frame(this.tracksideD)
+      const rightX = -tf.dz
+      const rightZ = tf.dx
+      this.camera.position.set(tf.x + rightX * 9.5, tf.y + 2.8, tf.z + rightZ * 9.5)
+      this.camera.lookAt(leadCar.position.x, leadCar.position.y + 2.1, leadCar.position.z)
+      return
     } else if (this.cameraMode === 'front') {
       localPos.set(swayX * 0.6, spec.floorHeight + 1.48 + bobY * 0.6, -spec.powerCarLength / 2 - 0.35)
       localTarget.set(

@@ -392,11 +392,22 @@ export function buildCorridorChunk(
         }
       }
 
-      // Trackside km post every ~1 km
+      // Trackside km post every ~1 km + concrete highway overpass bridge every ~3.6 km (alzin/japan-rail-sim style!)
       if (chunkIndex % 8 === 0) {
         const post = new T.Mesh(new T.BoxGeometry(0.32, 0.95, 0.08), mats.kmPost)
         post.position.set(2.55, 0.55, 0)
         seg.add(post)
+      }
+      if (env === 'open' && chunkIndex > 1 && chunkIndex % 15 === 0) {
+        const overpass = new T.Mesh(new T.BoxGeometry(46, 1.35, 11), mats.viaduct)
+        overpass.position.set(-TRACK_SEP / 2, 8.6, 0)
+        overpass.castShadow = true
+        seg.add(overpass)
+        for (const ox of [-14, 10]) {
+          const opPier = new T.Mesh(new T.BoxGeometry(1.6, 9.2, 1.6), mats.viaduct)
+          opPier.position.set(ox, 4.0, 0)
+          seg.add(opPier)
+        }
       }
     }
 

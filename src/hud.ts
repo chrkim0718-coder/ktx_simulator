@@ -39,6 +39,7 @@ const CAMERAS: [CameraMode, string, string][] = [
   ['window', '3', '창가'],
   ['exterior', '4', '외부'],
   ['front', '5', '전방'],
+  ['trackside', '6', '선로변'],
 ]
 
 function gradeColor(t: GradeType): string {

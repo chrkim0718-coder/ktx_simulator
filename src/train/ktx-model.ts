@@ -145,143 +145,178 @@ function makeLiverySideTexture(carLabel: string): T.CanvasTexture {
   return tex
 }
 
-class LiveCabDisplay {
-  readonly canvas: HTMLCanvasElement
-  readonly ctx: CanvasRenderingContext2D
-  readonly texture: T.CanvasTexture
+class LiveCabDisplays {
+  readonly leftTex: T.CanvasTexture
+  readonly centerTex: T.CanvasTexture
+  readonly rightTex: T.CanvasTexture
+  private readonly lCtx: CanvasRenderingContext2D
+  private readonly cCtx: CanvasRenderingContext2D
+  private readonly rCtx: CanvasRenderingContext2D
   private lastRedraw = -1
 
   constructor() {
-    this.canvas = document.createElement('canvas')
-    this.canvas.width = 768
-    this.canvas.height = 220
-    this.ctx = this.canvas.getContext('2d')!
-    this.texture = new T.CanvasTexture(this.canvas)
-    this.texture.colorSpace = T.SRGBColorSpace
+    const mk = (w: number, h: number): [CanvasRenderingContext2D, T.CanvasTexture] => {
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      const tex = new T.CanvasTexture(c)
+      tex.colorSpace = T.SRGBColorSpace
+      return [c.getContext('2d')!, tex]
+    }
+    ;[this.lCtx, this.leftTex] = mk(384, 256)
+    ;[this.cCtx, this.centerTex] = mk(384, 256)
+    ;[this.rCtx, this.rightTex] = mk(384, 256)
     this.draw({ speedKmh: 0, permittedKmh: 80, nextTargetKmh: 80, notch: 0, elapsedSec: 0, raining: false, timeSec: 0 })
   }
 
   draw(s: CabLiveState) {
     if (s.timeSec - this.lastRedraw < 0.08 && this.lastRedraw >= 0) return
     this.lastRedraw = s.timeSec
-    const ctx = this.ctx
-    const w = this.canvas.width
-    const h = this.canvas.height
 
-    ctx.fillStyle = '#06101e'
-    ctx.fillRect(0, 0, w, h)
+    // 1) LEFT MONITOR: TVM-430 ATC + Live Digital Speed Bar (N700S/KTX style)
+    {
+      const ctx = this.lCtx
+      ctx.fillStyle = '#08101c'
+      ctx.fillRect(0, 0, 384, 256)
+      ctx.strokeStyle = '#334155'
+      ctx.lineWidth = 3
+      ctx.strokeRect(4, 4, 376, 248)
 
-    // LEFT: TVM-430
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.lineWidth = 3
-    ctx.strokeRect(12, 12, 224, 196)
-    ctx.fillStyle = '#0a254d'
-    ctx.fillRect(15, 15, 218, 30)
-    ctx.fillStyle = '#7dd3fc'
-    ctx.font = 'bold 16px monospace'
-    ctx.fillText('TVM-430 CAB SIGNAL', 28, 35)
+      ctx.fillStyle = '#0f2744'
+      ctx.fillRect(8, 8, 368, 32)
+      ctx.fillStyle = '#7dd3fc'
+      ctx.font = 'bold 17px monospace'
+      ctx.fillText('TVM-430 ATC · SPEED', 18, 30)
 
-    const over = s.speedKmh > s.permittedKmh + 5
-    const warn = s.nextTargetKmh < s.permittedKmh
-    ctx.fillStyle = over ? '#450a0a' : '#052e16'
-    ctx.fillRect(28, 60, 192, 66)
-    ctx.strokeStyle = over ? '#ef4444' : warn ? '#f59e0b' : '#22c55e'
-    ctx.strokeRect(28, 60, 192, 66)
-    ctx.fillStyle = over ? '#fca5a5' : warn ? '#fcd34d' : '#4ade80'
-    ctx.font = 'bold 46px monospace'
-    ctx.textAlign = 'center'
-    ctx.fillText(String(s.permittedKmh).padStart(3, '0'), 124, 108)
+      const over = s.speedKmh > s.permittedKmh + 5
+      // Horizontal speed bar (0..320 km/h)
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(20, 64, 344, 24)
+      ctx.fillStyle = over ? '#ef4444' : '#38bdf8'
+      ctx.fillRect(20, 64, Math.min(344, (344 * s.speedKmh) / 320), 24)
+      // Permitted speed tick mark
+      const px = 20 + Math.min(344, (344 * s.permittedKmh) / 320)
+      ctx.fillStyle = '#4ade80'
+      ctx.fillRect(px - 2, 56, 4, 40)
 
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = 'bold 15px monospace'
-    ctx.fillText(`NEXT: ${String(s.nextTargetKmh).padStart(3, '0')} km/h`, 30, 158)
-    ctx.fillStyle = '#38bdf8'
-    ctx.fillText(`TIME: ${formatClock(s.elapsedSec)}`, 30, 186)
+      // Large live km/h readout + ATC permitted block
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 64px monospace'
+      ctx.fillText(String(Math.round(s.speedKmh)).padStart(3, ' '), 24, 174)
+      ctx.fillStyle = '#94a3b8'
+      ctx.font = 'bold 18px monospace'
+      ctx.fillText('km/h', 150, 174)
 
-    // CENTER: Analog + Digital Speedometer
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.strokeRect(250, 12, 268, 196)
-    const cx = 384
-    const cy = 122
-    const r = 74
-    const startA = Math.PI * 0.78
-    const endA = Math.PI * 2.22
+      ctx.fillStyle = over ? '#450a0a' : '#052e16'
+      ctx.fillRect(228, 118, 134, 68)
+      ctx.strokeStyle = over ? '#ef4444' : '#22c55e'
+      ctx.strokeRect(228, 118, 134, 68)
+      ctx.fillStyle = over ? '#fca5a5' : '#4ade80'
+      ctx.font = 'bold 46px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText(String(s.permittedKmh).padStart(3, '0'), 295, 168)
+      ctx.textAlign = 'left'
 
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, startA, endA)
-    ctx.strokeStyle = '#1e293b'
-    ctx.lineWidth = 10
-    ctx.stroke()
-
-    const permFrac = Math.min(1, s.permittedKmh / 350)
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, startA, startA + (endA - startA) * permFrac)
-    ctx.strokeStyle = 'rgba(34, 197, 94, 0.35)'
-    ctx.lineWidth = 10
-    ctx.stroke()
-
-    const vFrac = Math.min(1, s.speedKmh / 350)
-    const curA = startA + (endA - startA) * vFrac
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, startA, curA)
-    ctx.strokeStyle = over ? '#ef4444' : '#38bdf8'
-    ctx.lineWidth = 10
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(cx, cy)
-    ctx.lineTo(cx + Math.cos(curA) * (r - 12), cy + Math.sin(curA) * (r - 12))
-    ctx.strokeStyle = '#f8fafc'
-    ctx.lineWidth = 3
-    ctx.stroke()
-
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 42px monospace'
-    ctx.textAlign = 'center'
-    ctx.fillText(String(Math.round(s.speedKmh)), cx, cy + 12)
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = 'bold 14px monospace'
-    ctx.fillText('km/h', cx, cy + 34)
-
-    // RIGHT: TCMS
-    ctx.textAlign = 'left'
-    ctx.strokeStyle = '#1e3a5f'
-    ctx.strokeRect(532, 12, 224, 196)
-    ctx.fillStyle = '#0a254d'
-    ctx.fillRect(535, 15, 218, 30)
-    ctx.fillStyle = '#7dd3fc'
-    ctx.font = 'bold 16px monospace'
-    ctx.fillText('TCMS · KTX-110000', 550, 35)
-
-    for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = i === 0 || i === 9 ? '#38bdf8' : '#22c55e'
-      ctx.fillRect(546 + i * 20, 62, 16, 22)
+      ctx.fillStyle = '#cbd5e1'
+      ctx.font = '16px monospace'
+      ctx.fillText(`NEXT: ${String(s.nextTargetKmh).padStart(3, '0')} km/h   TIME ${formatClock(s.elapsedSec)}`, 22, 228)
+      this.leftTex.needsUpdate = true
     }
 
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = 'bold 15px monospace'
-    const nLabel = s.notch === -8 ? 'EB' : s.notch < 0 ? `B${-s.notch}` : s.notch > 0 ? `P${s.notch}` : 'N'
-    ctx.fillText(`NOTCH: ${nLabel}`, 548, 118)
+    // 2) CENTER MONITOR: Crisp Dark Operational Timetable & Braking Curve Grid
+    {
+      const ctx = this.cCtx
+      ctx.fillStyle = '#090e17'
+      ctx.fillRect(0, 0, 384, 256)
+      ctx.strokeStyle = '#334155'
+      ctx.lineWidth = 3
+      ctx.strokeRect(4, 4, 376, 248)
 
-    ctx.fillStyle = '#0f172a'
-    ctx.fillRect(548, 130, 192, 22)
-    if (s.notch > 0) {
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(8, 8, 368, 30)
+      ctx.fillStyle = '#e2e8f0'
+      ctx.font = 'bold 16px monospace'
+      ctx.fillText('운전시각표 · 경부고속선 KTX-104', 18, 29)
+
+      // Authentic horizontal timetable grid lines (matching reference photo center screen!)
+      const rows = [
+        ['서울', '00:00', '출발', '80'],
+        ['광명', '14:00', '정차', '230'],
+        ['천안아산', '35:00', '정차', '300'],
+        ['오송', '45:00', '종착', '300'],
+      ]
+      ctx.strokeStyle = '#334155'
+      ctx.lineWidth = 1.5
+      rows.forEach((r, idx) => {
+        const y = 62 + idx * 42
+        ctx.strokeRect(16, y - 20, 352, 36)
+        ctx.fillStyle = '#f8fafc'
+        ctx.font = 'bold 16px sans-serif'
+        ctx.fillText(r[0], 26, y + 4)
+        ctx.fillStyle = '#38bdf8'
+        ctx.font = 'bold 16px monospace'
+        ctx.fillText(r[1], 132, y + 4)
+        ctx.fillStyle = '#94a3b8'
+        ctx.fillText(r[2], 216, y + 4)
+        ctx.fillStyle = '#4ade80'
+        ctx.fillText(r[3] + ' km/h', 278, y + 4)
+      })
+      this.centerTex.needsUpdate = true
+    }
+
+    // 3) RIGHT ANGLED MONITOR: KTX-Sancheon TCMS 10-Car Diagnostics
+    {
+      const ctx = this.rCtx
+      ctx.fillStyle = '#071324'
+      ctx.fillRect(0, 0, 384, 256)
+      ctx.strokeStyle = '#38bdf8'
+      ctx.lineWidth = 3
+      ctx.strokeRect(4, 4, 376, 248)
+
+      ctx.fillStyle = '#0052a4'
+      ctx.fillRect(8, 8, 368, 34)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 18px sans-serif'
+      ctx.fillText('KTX-산천 TCMS · 110000호대', 18, 31)
+
+      // 10-car formation diagram
+      for (let i = 0; i < 10; i++) {
+        ctx.fillStyle = i === 0 || i === 9 ? '#38bdf8' : '#22c55e'
+        ctx.fillRect(18 + i * 35, 64, 29, 34)
+        ctx.fillStyle = '#07111e'
+        ctx.font = 'bold 14px monospace'
+        ctx.fillText(String(i + 1), 27 + i * 35, 86)
+      }
+
+      const nLabel = s.notch === -8 ? 'EB' : s.notch < 0 ? `B${-s.notch}` : s.notch > 0 ? `P${s.notch}` : 'N'
+      ctx.fillStyle = '#e2e8f0'
+      ctx.font = 'bold 20px monospace'
+      ctx.fillText(`NOTCH: ${nLabel}`, 20, 140)
       ctx.fillStyle = '#38bdf8'
-      ctx.fillRect(548, 130, (192 * s.notch) / 5, 22)
-    } else if (s.notch < 0) {
-      ctx.fillStyle = s.notch === -8 ? '#ef4444' : '#f59e0b'
-      ctx.fillRect(548, 130, (192 * Math.abs(s.notch)) / 8, 22)
-    }
+      ctx.fillText('25 kV AC · 8,800 kW', 165, 140)
 
-    ctx.fillStyle = '#cbd5e1'
-    ctx.font = '14px monospace'
-    ctx.fillText('25kV AC · 8,800 kW', 548, 184)
-    this.texture.needsUpdate = true
+      // Traction / Brake bar
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(20, 160, 344, 30)
+      if (s.notch > 0) {
+        ctx.fillStyle = '#38bdf8'
+        ctx.fillRect(20, 160, (344 * s.notch) / 5, 30)
+      } else if (s.notch < 0) {
+        ctx.fillStyle = s.notch === -8 ? '#ef4444' : '#f59e0b'
+        ctx.fillRect(20, 160, (344 * Math.abs(s.notch)) / 8, 30)
+      }
+
+      ctx.fillStyle = '#94a3b8'
+      ctx.font = '15px monospace'
+      ctx.fillText('DOORS: LOCKED  ·  PANTO: UP  ·  BRAKE: OK', 20, 228)
+      this.rightTex.needsUpdate = true
+    }
   }
 
   dispose() {
-    this.texture.dispose()
+    this.leftTex.dispose()
+    this.centerTex.dispose()
+    this.rightTex.dispose()
   }
 }
 
@@ -325,11 +360,12 @@ function addDetailedBogie(parent: T.Group, z: number, darkMat: T.Material, wheel
 function makePowerCar(
   spec: KtxTrainSpec,
   isFront: boolean,
-  cabDisplayTex: T.CanvasTexture,
+  displays: LiveCabDisplays,
   liveryTex: T.CanvasTexture
 ): {
   group: T.Group
-  handle: T.Object3D
+  powerHandle: T.Object3D
+  brakeHandle: T.Object3D
   cabInterior: T.Group
   extShell: T.Group
   wipers: T.Object3D[]
@@ -467,14 +503,16 @@ function makePowerCar(
   panHead.position.set(0, H + 1.38, pantoZ - 0.15)
   g.add(panHead)
 
-  // Front Driver Cab Interior (built by dedicated ktx-cab.ts)
-  let handle: T.Object3D = new T.Group()
+  // Front Driver Cab Interior (built by dedicated arch-cowl ktx-cab.ts)
+  let powerHandle: T.Object3D = new T.Group()
+  let brakeHandle: T.Object3D = new T.Group()
   let cabInterior = new T.Group()
   let wipers: T.Object3D[] = []
 
   if (isFront) {
-    const cab = buildKtxCabInterior(spec, cabDisplayTex)
-    handle = cab.masterHandle
+    const cab = buildKtxCabInterior(spec, displays.leftTex, displays.centerTex, displays.rightTex)
+    powerHandle = cab.powerHandle
+    brakeHandle = cab.brakeHandle
     cabInterior = cab.group
     wipers = cab.wipers
     g.add(cabInterior)
@@ -482,7 +520,7 @@ function makePowerCar(
     g.rotation.y = Math.PI
   }
 
-  return { group: g, handle, cabInterior, extShell, wipers }
+  return { group: g, powerHandle, brakeHandle, cabInterior, extShell, wipers }
 }
 
 function makePassengerCoach(
@@ -582,11 +620,12 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   const root = new T.Group()
   const specs = carCenterOffsets(spec)
   const cars: T.Group[] = []
-  const liveDisplay = new LiveCabDisplay()
+  const liveDisplays = new LiveCabDisplays()
   const bulkheadTex = makeBulkheadDisplayTexture()
   const liveryTex = makeLiverySideTexture('110000')
 
   let masterHandle: T.Object3D = new T.Group()
+  let brakeHandle: T.Object3D = new T.Group()
   let cabInterior: T.Group = new T.Group()
   let frontExtShell: T.Group | null = null
   let frontWipers: T.Object3D[] = []
@@ -594,9 +633,10 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   for (const c of specs) {
     if (c.isPower) {
       const isFront = c.index === 0
-      const built = makePowerCar(spec, isFront, liveDisplay.texture, liveryTex)
+      const built = makePowerCar(spec, isFront, liveDisplays, liveryTex)
       if (isFront) {
-        masterHandle = built.handle
+        masterHandle = built.powerHandle
+        brakeHandle = built.brakeHandle
         cabInterior = built.cabInterior
         frontExtShell = built.extShell
         frontWipers = built.wipers
@@ -639,10 +679,11 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
       euler.set(f.pitch, f.yaw, f.cant)
       car.quaternion.setFromEuler(euler)
     }
-    masterHandle.rotation.x = -live.notch * 0.085
-    liveDisplay.draw(live)
+    masterHandle.rotation.x = live.notch > 0 ? -live.notch * 0.11 : 0
+    brakeHandle.rotation.y = live.notch < 0 ? -live.notch * 0.14 : 0
+    liveDisplays.draw(live)
 
-    const wiperAngle = live.raining ? -0.65 + Math.sin(live.timeSec * 4.2) * 0.72 : -1.38
+    const wiperAngle = live.raining ? -0.15 + Math.sin(live.timeSec * 4.2) * 0.55 : -0.58
     for (const w of frontWipers) {
       w.rotation.z += (wiperAngle - w.rotation.z) * 0.18
     }
@@ -653,7 +694,7 @@ export function createKtxTrain(spec: KtxTrainSpec = KTX_SANCHEON): KtxTrainModel
   }
 
   const dispose = () => {
-    liveDisplay.dispose()
+    liveDisplays.dispose()
     bulkheadTex.dispose()
     liveryTex.dispose()
     root.traverse((obj) => {
