@@ -16,6 +16,7 @@ export interface CorridorMaterials {
   barrierGlass: T.MeshPhysicalMaterial
   tunnelWall: T.MeshStandardMaterial
   tunnelLight: T.MeshBasicMaterial
+  tunnelExitSign: T.MeshBasicMaterial
   viaduct: T.MeshStandardMaterial
   truss: T.MeshStandardMaterial
   terrain: T.MeshStandardMaterial
@@ -131,10 +132,12 @@ export function createCorridorMaterials(): CorridorMaterials {
     map: tunnelDiff,
     normalMap: tunnelNor,
     roughnessMap: tunnelRough,
-    color: 0x8b95a3,
-    roughness: 0.92,
+    color: 0x76808d,
+    roughness: 0.9,
+    side: T.DoubleSide,
   })
-  const tunnelLight = new T.MeshBasicMaterial({ color: 0xfef08a })
+  const tunnelLight = new T.MeshBasicMaterial({ color: 0xffe8a3 })
+  const tunnelExitSign = new T.MeshBasicMaterial({ color: 0x22c55e })
   const viaduct = new T.MeshStandardMaterial({
     map: concreteDiff,
     normalMap: concreteNor,
@@ -168,7 +171,7 @@ export function createCorridorMaterials(): CorridorMaterials {
   const water = new T.MeshPhysicalMaterial({ color: 0x1d5e94, roughness: 0.12, metalness: 0.25, clearcoat: 0.95 })
 
   const mats = [
-    slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
+    slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
     viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
   ]
   const texs = [
@@ -177,7 +180,7 @@ export function createCorridorMaterials(): CorridorMaterials {
   ]
 
   return {
-    slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight,
+    slab, rail, mast, wire, barrierLower, barrierGlass, tunnelWall, tunnelLight, tunnelExitSign,
     viaduct, truss, terrain, urbanGround, mountain, building, treeFoliage, kmPost, road, water,
     dispose: () => {
       mats.forEach((m) => m.dispose())
@@ -239,6 +242,37 @@ function buildOrganicMountainStrip(
   return mesh
 }
 
+/** Realistic curved NATM horseshoe-arch KTX high-speed tunnel geometry */
+function createHorseshoeTunnelGeo(length: number): T.ExtrudeGeometry {
+  const s = new T.Shape()
+  const rOut = 7.4
+  const rIn = 6.75
+  const cx = -TRACK_SEP / 2
+  const segs = 18
+
+  // Outer arch from right foot to left foot
+  s.moveTo(cx + rOut, -0.3)
+  s.lineTo(cx + rOut, 2.2)
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI
+    s.lineTo(cx + Math.cos(a) * rOut, 2.2 + Math.sin(a) * 6.2)
+  }
+  s.lineTo(cx - rOut, -0.3)
+  // Inner arch cavity back from left foot to right foot
+  s.lineTo(cx - rIn, -0.3)
+  s.lineTo(cx - rIn, 2.2)
+  for (let i = segs; i >= 0; i--) {
+    const a = (i / segs) * Math.PI
+    s.lineTo(cx + Math.cos(a) * rIn, 2.2 + Math.sin(a) * 5.65)
+  }
+  s.lineTo(cx + rIn, -0.3)
+  s.closePath()
+
+  const geo = new T.ExtrudeGeometry(s, { depth: length, bevelEnabled: false })
+  geo.translate(0, 0, -length / 2)
+  return geo
+}
+
 export function buildCorridorChunk(
   course: Course,
   chunkIndex: number,
@@ -254,8 +288,9 @@ export function buildCorridorChunk(
   const dropperGeo = new T.BoxGeometry(0.025, 0.92, 0.025)
   const barrierLowGeo = new T.BoxGeometry(0.24, 1.05, SUB_LEN + 0.35)
   const barrierTopGeo = new T.BoxGeometry(0.08, 1.25, SUB_LEN + 0.35)
-  const tunnelSideGeo = new T.BoxGeometry(0.6, 7.6, SUB_LEN + 0.4)
-  const tunnelRoofGeo = new T.BoxGeometry(12.4, 0.65, SUB_LEN + 0.4)
+  const tunnelArchGeo = createHorseshoeTunnelGeo(SUB_LEN + 0.45)
+  const walkwayGeo = new T.BoxGeometry(1.15, 0.72, SUB_LEN + 0.35)
+  const cableTrayGeo = new T.BoxGeometry(0.28, 0.42, SUB_LEN + 0.35)
   const pierGeo = new T.BoxGeometry(4.4, 18, 2.5)
   const trussColGeo = new T.BoxGeometry(0.45, 7.2, 0.45)
   const trussTopGeo = new T.BoxGeometry(11.8, 0.55, 0.55)
@@ -270,6 +305,8 @@ export function buildCorridorChunk(
     if (midD < -300 || midD > course.length + 300) continue
     const f = course.frame(midD)
     const env: EnvType = course.envAt(midD)
+    // Never place narrow tunnel walls inside a station platform (opens up Gwangmyeong cavern hall!)
+    const inStation = course.stations.some((st) => Math.abs(midD - st.d) < st.halfPlatform + 18)
 
     const seg = new T.Group()
     seg.position.set(f.x, f.y, f.z)
@@ -326,21 +363,34 @@ export function buildCorridorChunk(
     }
 
     // 4) Environment-specific structures
-    if (env === 'tunnel') {
-      const leftW = new T.Mesh(tunnelSideGeo, mats.tunnelWall)
-      leftW.position.set(-TRACK_SEP - 3.3, 3.6, 0)
-      seg.add(leftW)
-      const rightW = new T.Mesh(tunnelSideGeo, mats.tunnelWall)
-      rightW.position.set(3.3, 3.6, 0)
-      seg.add(rightW)
-      const roof = new T.Mesh(tunnelRoofGeo, mats.tunnelWall)
-      roof.position.set(-TRACK_SEP / 2, 7.2, 0)
-      seg.add(roof)
+    if (env === 'tunnel' && !inStation) {
+      // Curved horseshoe-arch NATM concrete KTX tunnel + emergency walkways + wall cable trays + lights & exit signs
+      const arch = new T.Mesh(tunnelArchGeo, mats.tunnelWall)
+      seg.add(arch)
 
-      const lamp = new T.Mesh(new T.BoxGeometry(0.18, 0.14, 1.8), mats.tunnelLight)
-      lamp.position.set(2.82, 3.5, 0)
-      seg.add(lamp)
-    } else if (env === 'viaduct' || env === 'bridge') {
+      for (const side of [-1, 1]) {
+        const wx = side > 0 ? 3.5 : -TRACK_SEP - 3.5
+        const walkway = new T.Mesh(walkwayGeo, mats.viaduct)
+        walkway.position.set(wx, 0.32, 0)
+        seg.add(walkway)
+
+        const tray = new T.Mesh(cableTrayGeo, mats.mast)
+        tray.position.set(wx + side * 0.55, 1.65, 0)
+        seg.add(tray)
+
+        // Warm rhythmic tunnel ceiling-shoulder lamps every 24m
+        const lamp = new T.Mesh(new T.BoxGeometry(0.18, 0.12, 1.8), mats.tunnelLight)
+        lamp.position.set(wx - side * 0.35, 4.9, 0)
+        seg.add(lamp)
+      }
+
+      // Glowing green emergency exit sign every 120m (s === 0)
+      if (s === 0) {
+        const exitSign = new T.Mesh(new T.BoxGeometry(0.12, 0.34, 0.72), mats.tunnelExitSign)
+        exitSign.position.set(3.85, 2.25, 0)
+        seg.add(exitSign)
+      }
+    } else if ((env === 'viaduct' || env === 'bridge') && !inStation) {
       for (const bx of [2.95, -TRACK_SEP - 2.95]) {
         const low = new T.Mesh(barrierLowGeo, mats.barrierLower)
         low.position.set(bx, 0.5, 0)
@@ -371,7 +421,7 @@ export function buildCorridorChunk(
         river.position.set(-TRACK_SEP / 2, -11.5, 0)
         seg.add(river)
       }
-    } else {
+    } else if (env === 'open' && !inStation) {
       for (const bx of [3.1, -TRACK_SEP - 3.1]) {
         const low = new T.Mesh(barrierLowGeo, mats.barrierLower)
         low.position.set(bx, 0.48, 0)

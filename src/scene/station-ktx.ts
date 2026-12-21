@@ -1,5 +1,18 @@
 import * as T from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Course, CourseStation } from '../course.ts'
+
+const PASSENGER_MODELS = [
+  '/models/passengers/character-female-a.glb',
+  '/models/passengers/character-male-a.glb',
+  '/models/passengers/character-female-b.glb',
+  '/models/passengers/character-male-b.glb',
+  '/models/passengers/character-female-c.glb',
+  '/models/passengers/character-male-c.glb',
+  '/models/passengers/character-female-d.glb',
+  '/models/passengers/character-male-d.glb',
+]
+const gltfLoader = new GLTFLoader()
 
 function createStationSignTexture(nameKo: string, nameEn: string, code: string): T.CanvasTexture {
   const canvas = document.createElement('canvas')
@@ -64,6 +77,105 @@ function createCarNumberTexture(num: number): T.CanvasTexture {
   ctx.fillStyle = '#bae6fd'
   ctx.font = 'bold 20px monospace'
   ctx.fillText(`CAR ${num}`, 80, 82)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createStorywaySignTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 128
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#0052a4'
+  ctx.fillRect(0, 0, 512, 128)
+  ctx.fillStyle = '#f97316'
+  ctx.fillRect(0, 100, 512, 28)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 54px -apple-system, BlinkMacSystemFont, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('STORYWAY  편의점', 256, 68)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createVendingTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 384
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#e2e8f0'
+  ctx.fillRect(0, 0, 256, 384)
+  // Backlit drink display window
+  ctx.fillStyle = '#0f172a'
+  ctx.fillRect(16, 20, 224, 190)
+  const cols = ['#ef4444', '#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#0ea5e9']
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 6; col++) {
+      ctx.fillStyle = cols[(row * 3 + col) % cols.length]
+      ctx.fillRect(26 + col * 34, 34 + row * 44, 22, 32)
+    }
+  }
+  // Card terminal & pickup chute
+  ctx.fillStyle = '#334155'
+  ctx.fillRect(184, 226, 48, 42)
+  ctx.fillStyle = '#1e293b'
+  ctx.fillRect(24, 288, 208, 70)
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createInfoTotemTexture(nameKo: string): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 512
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#071324'
+  ctx.fillRect(0, 0, 256, 512)
+  ctx.fillStyle = '#0052a4'
+  ctx.fillRect(0, 0, 256, 74)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 30px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText(`KTX ${nameKo}역`, 128, 46)
+
+  ctx.strokeStyle = '#38bdf8'
+  ctx.lineWidth = 6
+  ctx.beginPath()
+  ctx.moveTo(64, 120)
+  ctx.lineTo(64, 430)
+  ctx.stroke()
+
+  const stops = ['서울 Seoul', '광명 Gwangmyeong', '천안아산', '오송 Osong', '대전 Daejeon', '부산 Busan']
+  stops.forEach((s, i) => {
+    const y = 126 + i * 60
+    ctx.fillStyle = s.startsWith(nameKo) ? '#facc15' : '#38bdf8'
+    ctx.beginPath()
+    ctx.arc(64, y, 10, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = s.startsWith(nameKo) ? '#facc15' : '#e2e8f0'
+    ctx.font = 'bold 20px sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillText(s, 88, y + 7)
+  })
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+function createWaitingSignTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 96
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#0a254d'
+  ctx.fillRect(0, 0, 512, 96)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = 'bold 38px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('고객대기실  WAITING ROOM', 256, 60)
   const tex = new T.CanvasTexture(c)
   tex.colorSpace = T.SRGBColorSpace
   return tex
@@ -202,29 +314,102 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
       group.add(bench)
     }
 
-    // Authentic Korean KTX Glass Platform Waiting Booths (고객대기실)
+    // Authentic Korean KTX Glass Platform Waiting Booths (고객대기실) with interior benches & illuminated header
+    const waitSignMat = new T.MeshBasicMaterial({ map: createWaitingSignTexture() })
     for (const wz of [-len * 0.22, len * 0.22]) {
       const booth = new T.Group()
       booth.position.set(px + s * 1.2, platformH, wz)
       const frame = new T.Mesh(new T.BoxGeometry(3.2, 2.8, 11.5), glassCurtainMat)
       frame.position.y = 1.4
       booth.add(frame)
-      const roofCap = new T.Mesh(new T.BoxGeometry(3.4, 0.22, 11.8), darkSteelMat)
+      const roofCap = new T.Mesh(new T.BoxGeometry(3.4, 0.24, 11.8), darkSteelMat)
       roofCap.position.y = 2.88
       booth.add(roofCap)
       const glow = new T.Mesh(new T.BoxGeometry(2.4, 0.08, 10.2), warmRoomMat)
       glow.position.y = 2.72
       booth.add(glow)
+      // Interior benches inside waiting room
+      for (const ibz of [-3.2, 3.2]) {
+        const ib = new T.Mesh(new T.BoxGeometry(0.6, 0.45, 3.6), benchMat)
+        ib.position.set(s * 0.6, 0.24, ibz)
+        booth.add(ib)
+      }
+      // Illuminated "고객대기실 WAITING ROOM" sign facing tracks
+      const wSign = new T.Mesh(new T.PlaneGeometry(4.4, 0.65), waitSignMat)
+      wSign.position.set(-s * 1.72, 2.88, 0)
+      wSign.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2
+      booth.add(wSign)
       group.add(booth)
     }
 
-    // Escalator / Stairway Enclosure descending/ascending to station concourse
+    // Escalator / Stairway Enclosure with visible stepped stairs & black moving handrails
+    const escGroup = new T.Group()
+    escGroup.position.set(px + s * 1.1, platformH, 0)
     const esc = new T.Mesh(new T.BoxGeometry(3.4, 4.4, 16), glassCurtainMat)
-    esc.position.set(px + s * 1.1, platformH + 2.2, 0)
-    group.add(esc)
+    esc.position.y = 2.2
+    escGroup.add(esc)
     const escRoof = new T.Mesh(new T.BoxGeometry(3.7, 0.26, 16.4), steelMat)
-    escRoof.position.set(px + s * 1.1, platformH + 4.48, 0)
-    group.add(escRoof)
+    escRoof.position.y = 4.48
+    escGroup.add(escRoof)
+    for (let stp = 0; stp < 10; stp++) {
+      const step = new T.Mesh(new T.BoxGeometry(1.5, 0.22, 0.7), steelMat)
+      step.position.set(0, 0.25 + stp * 0.36, -4.5 + stp * 0.9)
+      escGroup.add(step)
+    }
+    group.add(escGroup)
+
+    // Right-hand main platform rich Korean KTX props: Storyway kiosk, vending machines, info totems, recycling bins
+    if (s === 1) {
+      // 1) STORYWAY KTX Platform Convenience Kiosk
+      const story = new T.Group()
+      story.position.set(px + 1.3, platformH, -len * 0.08)
+      const sBody = new T.Mesh(new T.BoxGeometry(2.8, 2.7, 7.2), new T.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 }))
+      sBody.position.y = 1.35
+      story.add(sBody)
+      const sGlass = new T.Mesh(new T.BoxGeometry(0.12, 1.5, 5.6), glassCurtainMat)
+      sGlass.position.set(-1.42, 1.45, 0)
+      story.add(sGlass)
+      const sSign = new T.Mesh(new T.BoxGeometry(0.18, 0.72, 7.2), new T.MeshBasicMaterial({ map: createStorywaySignTexture() }))
+      sSign.position.set(-1.42, 2.75, 0)
+      story.add(sSign)
+      group.add(story)
+
+      // 2) Illuminated Beverage Vending Machines (2 units)
+      const vendMat = new T.MeshBasicMaterial({ map: createVendingTexture() })
+      const vendSideMat = new T.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.3 })
+      for (const vz of [len * 0.09, len * 0.09 + 1.6]) {
+        const vm = new T.Mesh(
+          new T.BoxGeometry(0.95, 1.95, 1.25),
+          [vendSideMat, vendMat, vendSideMat, vendSideMat, vendSideMat, vendSideMat]
+        )
+        vm.position.set(px + 1.8, platformH + 0.98, vz)
+        group.add(vm)
+      }
+
+      // 3) KTX Digital Route Information Totems (2 units)
+      const totemMat = new T.MeshBasicMaterial({ map: createInfoTotemTexture(st.stop.name) })
+      for (const tz of [-len * 0.14, len * 0.14]) {
+        const totem = new T.Mesh(
+          new T.BoxGeometry(0.28, 2.35, 1.05),
+          [darkSteelMat, totemMat, darkSteelMat, darkSteelMat, darkSteelMat, darkSteelMat]
+        )
+        totem.position.set(px - 1.1, platformH + 1.18, tz)
+        group.add(totem)
+      }
+
+      // 4) Color-coded Stainless Recycling Bins (분리수거함)
+      const binColors = [0x3b82f6, 0x22c55e, 0xf59e0b]
+      for (const bz of [-len * 0.3, len * 0.3]) {
+        for (let b = 0; b < 3; b++) {
+          const bin = new T.Mesh(new T.BoxGeometry(0.48, 0.88, 0.45), steelMat)
+          bin.position.set(px + 1.9, platformH + 0.44, bz + b * 0.52)
+          group.add(bin)
+          const lid = new T.Mesh(new T.BoxGeometry(0.5, 0.1, 0.47), new T.MeshStandardMaterial({ color: binColors[b], roughness: 0.4 }))
+          lid.position.set(px + 1.9, platformH + 0.92, bz + b * 0.52)
+          group.add(lid)
+        }
+      }
+    }
   }
 
   // 2) Station-Specific Iconic Architecture!
@@ -373,6 +558,25 @@ export function buildKtxStation(course: Course, st: CourseStation): T.Group {
   const stopBoard = new T.Mesh(new T.BoxGeometry(0.42, 0.42, 0.04), new T.MeshBasicMaterial({ map: stopTex }))
   stopBoard.position.set(2.35, platformH + 1.55, -course.halfTrain)
   group.add(stopBoard)
+
+  // Populate platform with real 3D .glb waiting KTX passengers (reused from seoul-line2)
+  for (let p = 0; p < 10; p++) {
+    const url = PASSENGER_MODELS[(p + st.index * 3) % PASSENGER_MODELS.length]
+    const pz = -len * 0.34 + p * (len * 0.072)
+    const px = sideOffset - 1.6 + (p % 3) * 0.95
+    gltfLoader.load(
+      url,
+      (gltf) => {
+        const person = gltf.scene
+        person.scale.setScalar(1.95)
+        person.position.set(px, platformH + 0.06, pz)
+        person.rotation.y = -Math.PI / 2 + ((p % 5) - 2) * 0.25
+        group.add(person)
+      },
+      undefined,
+      () => {}
+    )
+  }
 
   return group
 }

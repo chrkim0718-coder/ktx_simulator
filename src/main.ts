@@ -201,6 +201,11 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     onMute: () => audio.setMuted(!audio.isMuted),
     onMenu: () => showLauncher(journey.route),
     onRecover: () => sim.recover(),
+    onPlatformWalk: () => {
+      const walked = world.togglePlatformWalk()
+      if (walked) hud.toast('승강장 하차 · WASD 이동 / 마우스 드래그 시선 / E 열차 탑승', 3200)
+      else hud.toast('KTX 열차로 탑승했습니다', 1600)
+    },
   })
 
   sim.onEvent = (name) => {
@@ -212,11 +217,27 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     }
   }
 
-  // Keyboard controls
+  // Keyboard controls + platform WASD walking state
+  const heldKeys = new Set<string>()
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      heldKeys.delete(e.code)
+    },
+    { signal }
+  )
   window.addEventListener(
     'keydown',
     (e) => {
       audio.init()
+      heldKeys.add(e.code)
+      if (e.code === 'KeyE') {
+        const walked = world.togglePlatformWalk()
+        if (walked) hud.toast('승강장 하차 · WASD 이동 / 마우스 드래그 시선 / E 열차 탑승', 3200)
+        else if (!world.onPlatform) hud.toast('KTX 열차로 탑승했습니다', 1600)
+        return
+      }
+      if (world.onPlatform) return
       if (e.code === 'KeyW' || e.code === 'ArrowUp') {
         e.preventDefault()
         sim.setNotch(sim.notch + 1)
@@ -294,17 +315,23 @@ function startGame(journey: Journey, mode: Mode, initialTime: TimePreset, atcAss
     const dt = Math.min(0.1, Math.max(0, (t - lastT) / 1000))
     lastT = t
 
+    if (world.onPlatform) {
+      const fwd = (heldKeys.has('KeyW') || heldKeys.has('ArrowUp') ? 1 : 0) - (heldKeys.has('KeyS') || heldKeys.has('ArrowDown') ? 1 : 0)
+      const str = (heldKeys.has('KeyD') || heldKeys.has('ArrowRight') ? 1 : 0) - (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft') ? 1 : 0)
+      if (fwd !== 0 || str !== 0) world.walkOnPlatform(fwd, str, dt)
+    }
+
     sim.step(dt * simRate)
     audio.update(sim)
     world.render()
 
     if (t - lastHudT > 50) {
       lastHudT = t
-      hud.update(world.cameraMode, audio.isMuted)
+      hud.update(world.cameraMode, audio.isMuted, world.onPlatform)
     }
   }
 
-  hud.update(world.cameraMode, audio.isMuted)
+  hud.update(world.cameraMode, audio.isMuted, world.onPlatform)
   raf = requestAnimationFrame(frame)
 
   activeCleanup = () => {

@@ -20,6 +20,7 @@ export interface HudCallbacks {
   onMute: () => void
   onMenu: () => void
   onRecover: () => void
+  onPlatformWalk: () => void
 }
 
 const PHASE_LABELS: Record<Phase, string> = {
@@ -203,6 +204,7 @@ export class KtxHud {
           </div>
           <div class="action-row">
             <button class="act-btn" id="btn-door">출입문 (D)</button>
+            <button class="act-btn" id="btn-walk">승강장 하차 (E)</button>
             <button class="act-btn" id="btn-cruise">정속주행 (C)</button>
             <button class="act-btn" id="btn-mode">수동 운전</button>
             <button class="act-btn" id="btn-assist">ATC 보조 OFF</button>
@@ -228,6 +230,7 @@ export class KtxHud {
       btn.addEventListener('click', () => this.cb.onCamera(btn.dataset.cam as CameraMode))
     })
     this.root.querySelector('#btn-door')?.addEventListener('click', () => this.cb.onDoor())
+    this.root.querySelector('#btn-walk')?.addEventListener('click', () => this.cb.onPlatformWalk())
     this.root.querySelector('#btn-cruise')?.addEventListener('click', () => this.cb.onCruise())
     this.root.querySelector('#btn-mode')?.addEventListener('click', () => this.cb.onModeToggle())
     this.root.querySelector('#btn-assist')?.addEventListener('click', () => this.cb.onAtcAssistToggle())
@@ -300,7 +303,7 @@ export class KtxHud {
     el.dataset.tid = String(tid)
   }
 
-  update(cameraMode: CameraMode, muted: boolean) {
+  update(cameraMode: CameraMode, muted: boolean, onPlatform = false) {
     const s = this.sim
     const vKmh = s.velocityKmh
     const atc = s.atc
@@ -390,6 +393,12 @@ export class KtxHud {
     if (muteBtn) muteBtn.textContent = muted ? '음소거' : '소리 ON'
     const recBtn = this.root.querySelector<HTMLElement>('#btn-recover')
     if (recBtn) recBtn.hidden = s.phase !== 'missed'
+    const walkBtn = this.root.querySelector<HTMLElement>('#btn-walk')
+    if (walkBtn) {
+      walkBtn.hidden = !onPlatform && (!s.stopped || s.doors < 0.5)
+      walkBtn.textContent = onPlatform ? '열차 탑승 (E)' : '승강장 하차 (E)'
+      walkBtn.classList.toggle('on', onPlatform)
+    }
 
     // Arrival toast or final summary modal
     if (s.results.length > this.lastResultCount) {

@@ -30,8 +30,13 @@ export class KtxWorld {
   cameraMode: CameraMode = 'cab'
   timePreset: TimePreset = 'day'
   weather: WeatherPreset = 'clear'
+  onPlatform = false
   lookYaw = 0
   lookPitch = 0
+
+  private platformStationIdx = 0
+  private platformX = 4.2
+  private platformZ = 0
 
   private readonly sky = new HdriSkyManager()
   private readonly mats: CorridorMaterials
@@ -299,6 +304,7 @@ export class KtxWorld {
   }
 
   setCameraMode(mode: CameraMode) {
+    this.onPlatform = false
     this.cameraMode = mode
     this.lookYaw = 0
     this.lookPitch = 0
@@ -308,7 +314,46 @@ export class KtxWorld {
     }
   }
 
+  /** Step out onto the station platform when stopped with doors open, or board back onto KTX! */
+  togglePlatformWalk(): boolean {
+    if (this.onPlatform) {
+      this.onPlatform = false
+      this.train.setCabMode(this.cameraMode === 'cab')
+      this.lookYaw = 0
+      this.lookPitch = 0
+      return false
+    }
+    if (!this.sim.stopped || this.sim.doors < 0.5) return false
+    const nearest = this.course.nearestStation(this.sim.position)
+    this.platformStationIdx = nearest.index
+    this.platformX = 3.6 // right-hand granite platform edge outside Car 1
+    this.platformZ = 0
+    this.lookYaw = -Math.PI / 2 // face the parked KTX-Sancheon
+    this.lookPitch = 0
+    this.onPlatform = true
+    this.train.setCabMode(false)
+    return true
+  }
+
+  walkOnPlatform(forward: number, strafe: number, dt: number) {
+    if (!this.onPlatform) return
+    const speed = 5.2 * dt
+    const sinY = Math.sin(this.lookYaw)
+    const cosY = Math.cos(this.lookYaw)
+    // Move relative to where the player is looking on the platform
+    this.platformX += (-sinY * forward + cosY * strafe) * speed
+    this.platformZ += (-cosY * forward - sinY * strafe) * speed
+    const st = this.course.stations[this.platformStationIdx]
+    this.platformX = clamp(this.platformX, 2.2, 9.2)
+    this.platformZ = clamp(this.platformZ, -st.halfPlatform + 4, st.halfPlatform - 4)
+  }
+
   nudgeLook(dx: number, dy: number) {
+    if (this.onPlatform) {
+      this.lookYaw -= dx * 0.005
+      this.lookPitch = clamp(this.lookPitch - dy * 0.004, -0.75, 0.75)
+      return
+    }
     this.lookYaw = clamp(this.lookYaw - dx * 0.004, -1.4, 1.4)
     this.lookPitch = clamp(this.lookPitch - dy * 0.003, -0.5, 0.5)
   }
@@ -484,6 +529,24 @@ export class KtxWorld {
     const vAmp = clamp(speedKmh / 300, 0, 1)
     const bobY = Math.sin(nowSec * (8 + vAmp * 16)) * 0.008 * vAmp
     const swayX = Math.sin(nowSec * (3.1 + vAmp * 5)) * 0.011 * vAmp
+
+    if (this.onPlatform) {
+      const stGroup = this.stations.get(this.platformStationIdx)
+      if (stGroup) {
+        const eyeY = 1.15 + 1.65 // platform height + human eye height
+        localPos.set(this.platformX, eyeY, this.platformZ)
+        localTarget.set(
+          this.platformX - Math.sin(this.lookYaw) * 12,
+          eyeY + Math.sin(this.lookPitch) * 10,
+          this.platformZ - Math.cos(this.lookYaw) * 12
+        )
+        stGroup.localToWorld(localPos)
+        stGroup.localToWorld(localTarget)
+        this.camera.position.copy(localPos)
+        this.camera.lookAt(localTarget)
+        return
+      }
+    }
 
     if (this.cameraMode === 'cab') {
       // Positioned cleanly in driver's seat so the cobalt-blue sun visor, 3-pane windshield,
