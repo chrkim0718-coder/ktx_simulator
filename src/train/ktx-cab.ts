@@ -275,8 +275,131 @@ function createCenterPodTexture(): T.CanvasTexture {
   return tex
 }
 
+/** Far-Left Panel (112051 plaque + analog pressure gauge + 2x3 illuminated yellow/white/green/blue buttons, exact KORAIL VR match!) */
+function createFarLeftPanelTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 384
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#181e27'
+  ctx.fillRect(0, 0, 256, 384)
+  ctx.strokeStyle = '#334155'
+  ctx.lineWidth = 3
+  ctx.strokeRect(4, 4, 248, 376)
+
+  // Metallic "112051" trainset number plaque at top
+  ctx.fillStyle = '#cbd5e1'
+  ctx.fillRect(58, 14, 140, 26)
+  ctx.fillStyle = '#0f172a'
+  ctx.font = 'bold 20px monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText('112051', 128, 34)
+
+  // Large white-dial analog main brake pressure gauge
+  const cx = 128
+  const cy = 114
+  ctx.beginPath()
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2)
+  ctx.fillStyle = '#e8edf3'
+  ctx.fill()
+  ctx.lineWidth = 6
+  ctx.strokeStyle = '#334155'
+  ctx.stroke()
+  for (let i = 0; i <= 12; i++) {
+    const a = Math.PI * 0.75 + (i / 12) * Math.PI * 1.5
+    ctx.beginPath()
+    ctx.moveTo(cx + Math.cos(a) * 36, cy + Math.sin(a) * 36)
+    ctx.lineTo(cx + Math.cos(a) * 46, cy + Math.sin(a) * 46)
+    ctx.strokeStyle = '#0f172a'
+    ctx.lineWidth = 2.5
+    ctx.stroke()
+  }
+  ctx.strokeStyle = '#1e293b'
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  ctx.moveTo(cx, cy)
+  ctx.lineTo(cx + 30, cy - 22)
+  ctx.stroke()
+
+  // 2x3 Illuminated round push buttons (yellow, white, green, blue) with white label strips
+  const btnColors = ['#facc15', '#e2e8f0', '#e2e8f0', '#facc15', '#22c55e', '#38bdf8']
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 2; col++) {
+      const bx = 74 + col * 108
+      const by = 212 + row * 56
+      ctx.beginPath()
+      ctx.arc(bx, by, 18, 0, Math.PI * 2)
+      ctx.fillStyle = btnColors[row * 2 + col]
+      ctx.fill()
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#475569'
+      ctx.stroke()
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillRect(bx - 32, by + 22, 64, 12)
+    }
+  }
+
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
+/** Far-Right Panel (rotary knob + 3 toggle switches + green & yellow push buttons, exact KORAIL VR match!) */
+function createFarRightPanelTexture(): T.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 192
+  c.height = 384
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#181e27'
+  ctx.fillRect(0, 0, 192, 384)
+  ctx.strokeStyle = '#334155'
+  ctx.lineWidth = 3
+  ctx.strokeRect(4, 4, 184, 376)
+
+  // Top rotary selector knob
+  ctx.beginPath()
+  ctx.arc(96, 62, 28, 0, Math.PI * 2)
+  ctx.fillStyle = '#0f172a'
+  ctx.fill()
+  ctx.strokeStyle = '#64748b'
+  ctx.stroke()
+  ctx.fillStyle = '#cbd5e1'
+  ctx.fillRect(92, 38, 8, 28)
+
+  // 3 metallic toggle switches
+  for (let i = 0; i < 3; i++) {
+    const x = 32 + i * 48
+    ctx.fillStyle = '#262f3d'
+    ctx.fillRect(x, 184, 32, 54)
+    ctx.strokeStyle = '#94a3b8'
+    ctx.strokeRect(x, 184, 32, 54)
+    ctx.fillStyle = '#e2e8f0'
+    ctx.fillRect(x + 10, 198, 12, 26)
+  }
+
+  // Bottom large green & yellow illuminated push buttons
+  for (const [bx, col] of [
+    [56, '#16a34a'],
+    [136, '#eab308'],
+  ] as [number, string][]) {
+    ctx.beginPath()
+    ctx.arc(bx, 304, 24, 0, Math.PI * 2)
+    ctx.fillStyle = col
+    ctx.fill()
+    ctx.lineWidth = 4
+    ctx.strokeStyle = '#e2e8f0'
+    ctx.stroke()
+    ctx.fillStyle = '#e2e8f0'
+    ctx.fillRect(bx - 28, 336, 56, 14)
+  }
+
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  return tex
+}
+
 /**
- * 1:1 Authentic KTX-Sancheon (110000 Series) Driver Cockpit matching real KORAIL cockpit photos:
+ * 1:1 Authentic KTX-Sancheon (110000 Series) Driver Cockpit matching real KORAIL VR cockpit photo:
  * - Light-grey molded curved FRP interior pillars & ceiling arch with thin crisp black windshield gasket
  * - Full-width 4-module dark instrument wall:
  *   (1) Left digital gauges & traction bar screen
@@ -326,116 +449,187 @@ export function buildKtxCabInterior(
   pedestal.position.set(0, F + 0.44, bayZ + 0.32)
   g.add(pedestal)
 
-  // 2) Iconic Raised Sloped Brushed-Silver Center Console Pod (exact foreground centerpiece from both photos!)
+  // 2) Iconic Raised Sloped Brushed-Silver Center Console Pod (exact foreground centerpiece from KORAIL VR shot!)
   const podTex = createCenterPodTexture()
-  const podTopMat = new T.MeshStandardMaterial({ map: podTex, roughness: 0.36, metalness: 0.42 })
+  const podTopMat = new T.MeshStandardMaterial({ map: podTex, roughness: 0.34, metalness: 0.44 })
   const podSideMat = new T.MeshStandardMaterial({ color: 0x252c36, roughness: 0.65, metalness: 0.3 })
   const centerPod = new T.Mesh(
-    new T.BoxGeometry(0.76, 0.15, 0.56),
+    new T.BoxGeometry(0.76, 0.17, 0.56),
     [podSideMat, podSideMat, podTopMat, podSideMat, podSideMat, podSideMat]
   )
-  centerPod.position.set(0, F + 0.94, bayZ + 0.50)
-  centerPod.rotation.x = 0.22
+  centerPod.position.set(0, F + 0.96, bayZ + 0.48)
+  centerPod.rotation.x = 0.24
   centerPod.receiveShadow = true
   g.add(centerPod)
 
-  // 3) Full-Width Sleek KTX-Sancheon Glare-Shield Hood (smooth low-profile beveled lip with light-grey upper edge!)
-  const hood = new T.Mesh(new T.BoxGeometry(2.18, 0.055, 0.46), consoleMat)
+  // 3) Full-Width Sleek KTX-Sancheon Glare-Shield Hood spanning all 5 modules
+  const hood = new T.Mesh(new T.BoxGeometry(2.56, 0.055, 0.48), consoleMat)
   hood.position.set(0, F + 1.44, bayZ - 0.02)
   hood.rotation.x = 0.04
   g.add(hood)
-  const hoodTrim = new T.Mesh(new T.BoxGeometry(2.18, 0.014, 0.06), frpLightGreyMat)
+  const hoodTrim = new T.Mesh(new T.BoxGeometry(2.56, 0.014, 0.06), frpLightGreyMat)
   hoodTrim.position.set(0, F + 1.472, bayZ - 0.18)
   g.add(hoodTrim)
 
   // Recessed full-width matte-black instrument wall
-  const mainWall = new T.Mesh(new T.BoxGeometry(2.16, 0.56, 0.06), bayMat)
+  const mainWall = new T.Mesh(new T.BoxGeometry(2.54, 0.58, 0.06), bayMat)
   mainWall.position.set(0, F + 1.16, bayZ - 0.12)
   mainWall.rotation.x = -0.15
   g.add(mainWall)
 
-  // 4) Authentic 4-Module KTX-Sancheon Instrument Wall (Left → Center Twin DMI → Right Switches → Far-Right TCMS)
-  // --- MODULE 1 (Left-Center): Wide Digital Gauges & Traction/Voltage Bar Monitor ---
+  // 4) Authentic 5-Module KTX-Sancheon Instrument Wall (exact KORAIL VR layout left-to-right!)
+  // --- MODULE 0 (Far-Left): "112051" Plaque + Large Analog Pressure Gauge + 2x3 Illuminated Buttons ---
+  const farLeftPanel = new T.Mesh(
+    new T.PlaneGeometry(0.32, 0.46),
+    new T.MeshBasicMaterial({ map: createFarLeftPanelTexture() })
+  )
+  farLeftPanel.position.set(-1.02, F + 1.15, bayZ + 0.02)
+  farLeftPanel.rotation.set(-0.14, 0.34, 0)
+  g.add(farLeftPanel)
+
+  // --- MODULE 1 (Left-Center): Wide Digital Gauges & Traction/Voltage Bar Monitor + Yellow Safety Sticker ---
   const leftTractionMat = new T.MeshBasicMaterial({ map: createLeftTractionScreenTexture() })
-  const leftScreen = new T.Mesh(new T.PlaneGeometry(0.46, 0.31), leftTractionMat)
-  leftScreen.position.set(-0.62, F + 1.19, bayZ - 0.075)
+  const leftScreen = new T.Mesh(new T.PlaneGeometry(0.42, 0.29), leftTractionMat)
+  leftScreen.position.set(-0.56, F + 1.21, bayZ - 0.075)
   leftScreen.rotation.x = -0.15
   g.add(leftScreen)
+  const yellowStickerL = new T.Mesh(new T.PlaneGeometry(0.22, 0.055), new T.MeshBasicMaterial({ color: 0xfacc15 }))
+  yellowStickerL.position.set(-0.62, F + 1.01, bayZ - 0.045)
+  yellowStickerL.rotation.x = -0.15
+  g.add(yellowStickerL)
 
   // Red circular illuminated indicator button below left screen (exact match to photo!)
-  const redBtnRing = new T.Mesh(new T.CylinderGeometry(0.024, 0.024, 0.014, 16), chromeMat)
+  const redBtnRing = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 0.014, 16), chromeMat)
   redBtnRing.rotation.x = Math.PI / 2 - 0.15
-  redBtnRing.position.set(-0.46, F + 0.98, bayZ - 0.03)
+  redBtnRing.position.set(-0.44, F + 1.00, bayZ - 0.035)
   g.add(redBtnRing)
-  const redBtn = new T.Mesh(new T.CircleGeometry(0.018, 16), new T.MeshBasicMaterial({ color: 0xdc2626 }))
-  redBtn.position.set(-0.46, F + 0.98, bayZ - 0.021)
+  const redBtn = new T.Mesh(new T.CircleGeometry(0.016, 16), new T.MeshBasicMaterial({ color: 0xdc2626 }))
+  redBtn.position.set(-0.44, F + 1.00, bayZ - 0.026)
   redBtn.rotation.x = -0.15
   g.add(redBtn)
 
   // --- MODULE 2 (DEAD CENTER): Twin Side-by-Side Portrait DMI Units with Softkey Bezels! ---
   const dmiBezelMat = new T.MeshBasicMaterial({ map: createDmiBezelTexture() })
   for (const [dx, tex] of [
-    [-0.16, leftTex],
-    [0.14, centerTex],
+    [-0.15, leftTex],
+    [0.13, centerTex],
   ] as [number, T.CanvasTexture][]) {
-    const frame = new T.Mesh(new T.PlaneGeometry(0.29, 0.36), dmiBezelMat)
-    frame.position.set(dx, F + 1.18, bayZ - 0.078)
+    const frame = new T.Mesh(new T.PlaneGeometry(0.27, 0.35), dmiBezelMat)
+    frame.position.set(dx, F + 1.19, bayZ - 0.078)
     frame.rotation.x = -0.15
     g.add(frame)
-    const lcd = new T.Mesh(new T.PlaneGeometry(0.22, 0.25), new T.MeshBasicMaterial({ map: tex }))
-    lcd.position.set(dx - 0.018, F + 1.215, bayZ - 0.072)
+    const lcd = new T.Mesh(new T.PlaneGeometry(0.20, 0.24), new T.MeshBasicMaterial({ map: tex }))
+    lcd.position.set(dx - 0.016, F + 1.225, bayZ - 0.072)
     lcd.rotation.x = -0.15
     g.add(lcd)
   }
 
-  // Twin glowing green status buttons directly beneath the twin DMI units (matches photo!)
+  // Twin glowing green status buttons directly beneath the twin DMI units
   for (const gx of [-0.05, 0.04]) {
-    const gBtn = new T.Mesh(new T.BoxGeometry(0.038, 0.036, 0.016), new T.MeshBasicMaterial({ color: 0x16a34a }))
-    gBtn.position.set(gx, F + 0.96, bayZ - 0.03)
+    const gBtn = new T.Mesh(new T.BoxGeometry(0.036, 0.034, 0.016), new T.MeshBasicMaterial({ color: 0x16a34a }))
+    gBtn.position.set(gx, F + 0.98, bayZ - 0.03)
     g.add(gBtn)
   }
 
   // --- MODULE 3 (Right-Center): Black MCB / PANTO / Toggle Switch & Yellow DOOR CLOSE Panel ---
   const switchPanel = new T.Mesh(
-    new T.PlaneGeometry(0.36, 0.36),
+    new T.PlaneGeometry(0.32, 0.36),
     new T.MeshBasicMaterial({ map: createRightSwitchPanelTexture() })
   )
-  switchPanel.position.set(0.50, F + 1.18, bayZ - 0.075)
+  switchPanel.position.set(0.44, F + 1.19, bayZ - 0.075)
   switchPanel.rotation.x = -0.15
   g.add(switchPanel)
 
-  // --- MODULE 4 (Far Right): Wide KTX-Sancheon TCMS Diagnostic Monitor ---
-  const rightTcms = new T.Mesh(new T.PlaneGeometry(0.36, 0.28), new T.MeshBasicMaterial({ map: rightTex }))
-  rightTcms.position.set(0.88, F + 1.18, bayZ - 0.02)
-  rightTcms.rotation.set(-0.14, -0.32, 0)
+  // --- MODULE 4 (Right-Mid): Wide KTX-Sancheon TCMS Monitor + Red Emergency Button + Sticker ---
+  const rightTcms = new T.Mesh(new T.PlaneGeometry(0.38, 0.26), new T.MeshBasicMaterial({ map: rightTex }))
+  rightTcms.position.set(0.82, F + 1.22, bayZ - 0.055)
+  rightTcms.rotation.set(-0.15, -0.16, 0)
   g.add(rightTcms)
+  const ebRedBtn = new T.Mesh(new T.CylinderGeometry(0.026, 0.022, 0.024, 16), new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 }))
+  ebRedBtn.rotation.x = Math.PI / 2 - 0.15
+  ebRedBtn.position.set(0.68, F + 1.02, bayZ - 0.02)
+  g.add(ebRedBtn)
+  const yellowStickerR = new T.Mesh(new T.PlaneGeometry(0.22, 0.055), new T.MeshBasicMaterial({ color: 0xe2e8f0 }))
+  yellowStickerR.position.set(0.86, F + 1.01, bayZ - 0.02)
+  yellowStickerR.rotation.set(-0.15, -0.16, 0)
+  g.add(yellowStickerR)
+
+  // --- MODULE 5 (Far-Right): Vertical Rotary + 3 Toggles + Green/Yellow Push Button Panel ---
+  const farRightPanel = new T.Mesh(
+    new T.PlaneGeometry(0.24, 0.44),
+    new T.MeshBasicMaterial({ map: createFarRightPanelTexture() })
+  )
+  farRightPanel.position.set(1.12, F + 1.15, bayZ + 0.06)
+  farRightPanel.rotation.set(-0.14, -0.36, 0)
+  g.add(farRightPanel)
 
   // Subtle realistic cool-white instrument glow
   const cowlLight = new T.PointLight(0xdbeafe, 0.34, 2.0, 2.0)
   cowlLight.position.set(0, F + 1.36, bayZ + 0.22)
   g.add(cowlLight)
 
-  // 5) Left & Right Ergonomic KTX-Sancheon Levers flanking the raised brushed-silver center pod
+  // 5) Left & Right Ergonomic KTX-Sancheon Ball-Top Levers flanking the raised brushed-silver center pod
+  const blueBootMat = new T.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45 })
   const powerHandle = new T.Group()
   powerHandle.position.set(-0.46, F + 0.90, bayZ + 0.50)
-  const pShaft = new T.Mesh(new T.CylinderGeometry(0.014, 0.018, 0.18, 12), chromeMat)
-  pShaft.position.y = 0.09
+  const pBoot = new T.Mesh(new T.CylinderGeometry(0.024, 0.036, 0.03, 12), blueBootMat)
+  pBoot.position.y = 0.015
+  powerHandle.add(pBoot)
+  const pShaft = new T.Mesh(new T.CylinderGeometry(0.012, 0.015, 0.17, 12), blackGripMat)
+  pShaft.position.y = 0.095
   powerHandle.add(pShaft)
-  const pGrip = new T.Mesh(new T.CylinderGeometry(0.022, 0.020, 0.13, 14), blackGripMat)
-  pGrip.rotation.z = Math.PI / 2
-  pGrip.position.set(-0.03, 0.18, 0)
+  const pGrip = new T.Mesh(new T.SphereGeometry(0.028, 14, 12), blackGripMat)
+  pGrip.position.y = 0.185
   powerHandle.add(pGrip)
   g.add(powerHandle)
 
   const brakeHandle = new T.Group()
   brakeHandle.position.set(0.46, F + 0.90, bayZ + 0.50)
-  const bShaft = new T.Mesh(new T.CylinderGeometry(0.015, 0.019, 0.17, 12), chromeMat)
-  bShaft.position.y = 0.085
+  const bBoot = new T.Mesh(new T.CylinderGeometry(0.024, 0.036, 0.03, 12), blueBootMat)
+  bBoot.position.y = 0.015
+  brakeHandle.add(bBoot)
+  const bShaft = new T.Mesh(new T.CylinderGeometry(0.012, 0.015, 0.17, 12), blackGripMat)
+  bShaft.position.y = 0.095
   brakeHandle.add(bShaft)
-  const bCap = new T.Mesh(new T.SphereGeometry(0.028, 12, 10), blackGripMat)
-  bCap.position.y = 0.18
+  const bCap = new T.Mesh(new T.SphereGeometry(0.028, 14, 12), blackGripMat)
+  bCap.position.y = 0.185
   brakeHandle.add(bCap)
   g.add(brakeHandle)
+
+  // Right-side desk auxiliary joystick + red mushroom Emergency Stop + yellow warning sticker + radio handset
+  const rJoy = new T.Mesh(new T.CylinderGeometry(0.018, 0.024, 0.13, 12), blackGripMat)
+  rJoy.position.set(0.68, F + 0.94, bayZ + 0.42)
+  g.add(rJoy)
+  const rEbMushroom = new T.Mesh(new T.CylinderGeometry(0.036, 0.028, 0.045, 16), new T.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3 }))
+  rEbMushroom.position.set(0.86, F + 0.90, bayZ + 0.54)
+  g.add(rEbMushroom)
+  const rWarnPlaque = new T.Mesh(new T.BoxGeometry(0.20, 0.01, 0.08), new T.MeshBasicMaterial({ color: 0xfacc15 }))
+  rWarnPlaque.position.set(0.86, F + 0.89, bayZ + 0.64)
+  rWarnPlaque.rotation.x = 0.06
+  g.add(rWarnPlaque)
+  // Black train radio handset (열차무선전화) on right wing
+  const handset = new T.Mesh(new T.BoxGeometry(0.07, 0.24, 0.07), blackGripMat)
+  handset.position.set(1.12, F + 0.96, bayZ + 0.56)
+  handset.rotation.set(0.25, -0.35, 0.15)
+  g.add(handset)
+
+  // Left-side mounted white-screen auxiliary monitor + sloped lower-left push-button panel (exact VR left-side view!)
+  const auxLeftFrame = new T.Mesh(new T.BoxGeometry(0.32, 0.24, 0.03), blackGripMat)
+  auxLeftFrame.position.set(-1.14, F + 1.24, bayZ + 0.34)
+  auxLeftFrame.rotation.y = 0.85
+  g.add(auxLeftFrame)
+  const auxLeftLcd = new T.Mesh(new T.PlaneGeometry(0.27, 0.19), new T.MeshBasicMaterial({ color: 0xeff6ff }))
+  auxLeftLcd.position.set(-1.125, F + 1.24, bayZ + 0.352)
+  auxLeftLcd.rotation.y = 0.85
+  g.add(auxLeftLcd)
+
+  const lowerLeftPanel = new T.Mesh(
+    new T.PlaneGeometry(0.42, 0.34),
+    new T.MeshBasicMaterial({ map: createFarLeftPanelTexture() })
+  )
+  lowerLeftPanel.position.set(-1.04, F + 0.68, bayZ + 0.62)
+  lowerLeftPanel.rotation.set(-0.45, 0.62, 0)
+  g.add(lowerLeftPanel)
 
   // 6) Signature Light-Grey Molded Curved FRP KTX-Sancheon Cockpit Shell & Thin Black Windshield Gasket!
   for (const side of [-1, 1]) {
@@ -451,16 +645,24 @@ export function buildKtxCabInterior(
     gasket.rotation.set(0.54, 0, side * -0.28)
     g.add(gasket)
 
-    // Light-grey molded interior upper side-wall paneling above side windows
-    const sideUpper = new T.Mesh(new T.BoxGeometry(0.16, 0.36, 1.38), frpLightGreyMat)
-    sideUpper.position.set(side * (W / 2 - 0.14), F + 2.22, bayZ + 0.56)
+    // Light-grey molded interior upper & lower FRP side walls framing the cockpit side windows
+    const sideUpper = new T.Mesh(new T.BoxGeometry(0.16, 0.36, 1.65), frpLightGreyMat)
+    sideUpper.position.set(side * (W / 2 - 0.14), F + 2.22, bayZ + 0.68)
     g.add(sideUpper)
+    const sideLower = new T.Mesh(new T.BoxGeometry(0.16, 0.82, 1.65), frpLightGreyMat)
+    sideLower.position.set(side * (W / 2 - 0.14), F + 1.02, bayZ + 0.72)
+    g.add(sideLower)
   }
 
-  // Light-grey curved upper cockpit ceiling arch + horizontal roller sunshade + twin overhead spotlights!
-  const ceilingArch = new T.Mesh(new T.BoxGeometry(2.54, 0.22, 0.72), frpLightGreyMat)
-  ceilingArch.position.set(0, F + 2.34, bayZ + 0.62)
+  // Light-grey curved upper cockpit ceiling arch + Motorola overhead speaker + horizontal roller sunshade + twin warm LED spotlights!
+  const ceilingArch = new T.Mesh(new T.BoxGeometry(2.54, 0.22, 0.92), frpLightGreyMat)
+  ceilingArch.position.set(0, F + 2.34, bayZ + 0.72)
   g.add(ceilingArch)
+
+  // Black overhead speaker grille on ceiling-left (matches KORAIL VR ceiling shot!)
+  const ceilingSpeaker = new T.Mesh(new T.BoxGeometry(0.24, 0.03, 0.24), blackGripMat)
+  ceilingSpeaker.position.set(-0.42, F + 2.22, bayZ + 0.66)
+  g.add(ceilingSpeaker)
 
   const rollerShade = new T.Mesh(
     new T.BoxGeometry(1.42, 0.13, 0.012),
@@ -470,12 +672,16 @@ export function buildKtxCabInterior(
   rollerShade.rotation.x = 0.50
   g.add(rollerShade)
 
-  // Overhead twin reading spotlight pod (light-grey housing with warm LED lenses)
+  // Overhead twin reading spotlight pod with warm glowing lenses (matches KORAIL VR ceiling shot!)
   for (const sx of [-0.14, 0.14]) {
     const lampCan = new T.Mesh(new T.CylinderGeometry(0.048, 0.048, 0.10, 14), frpLightGreyMat)
-    lampCan.position.set(sx, F + 2.22, bayZ + 0.54)
+    lampCan.position.set(sx + 0.28, F + 2.22, bayZ + 0.62)
     lampCan.rotation.set(0.32, 0, sx * -1.1)
     g.add(lampCan)
+    const bulb = new T.Mesh(new T.CircleGeometry(0.036, 12), new T.MeshBasicMaterial({ color: 0xfffbeb }))
+    bulb.rotation.x = Math.PI / 2 + 0.32
+    bulb.position.set(sx + 0.28, F + 2.17, bayZ + 0.60)
+    g.add(bulb)
   }
 
   // 7) Authentic Right-Swept KTX-Sancheon Windshield Wiper (matches both photos!)

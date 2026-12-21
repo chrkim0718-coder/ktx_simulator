@@ -1,7 +1,6 @@
 import * as T from 'three'
 import type { Course } from '../course.ts'
 import { carCenterOffsets, KTX_SANCHEON, type KtxTrainSpec } from './fleet.ts'
-import { formatClock } from '../lines.ts'
 import { buildKtxCabInterior } from './ktx-cab.ts'
 import { buildKtxCabinInterior } from './ktx-interior.ts'
 
@@ -312,53 +311,87 @@ class LiveCabDisplays {
     if (s.timeSec - this.lastRedraw < 0.08 && this.lastRedraw >= 0) return
     this.lastRedraw = s.timeSec
 
-    // 1) LEFT MONITOR: TVM-430 ATC + Live Digital Speed Bar (N700S/KTX style)
+    // 1) LEFT DMI MONITOR: Authentic KTX-Sancheon Blue Circular Digital Speedometer Dial (matches KORAIL VR shot!)
     {
       const ctx = this.lCtx
-      ctx.fillStyle = '#08101c'
+      ctx.fillStyle = '#123a7a'
       ctx.fillRect(0, 0, 384, 256)
-      ctx.strokeStyle = '#334155'
+      ctx.strokeStyle = '#3b82f6'
       ctx.lineWidth = 3
       ctx.strokeRect(4, 4, 376, 248)
 
-      ctx.fillStyle = '#0f2744'
-      ctx.fillRect(8, 8, 368, 32)
-      ctx.fillStyle = '#7dd3fc'
-      ctx.font = 'bold 17px monospace'
-      ctx.fillText('TVM-430 ATC · SPEED', 18, 30)
-
+      const cx = 192
+      const cy = 122
+      const r = 82
       const over = s.speedKmh > s.permittedKmh + 5
-      // Horizontal speed bar (0..320 km/h)
-      ctx.fillStyle = '#1e293b'
-      ctx.fillRect(20, 64, 344, 24)
-      ctx.fillStyle = over ? '#ef4444' : '#38bdf8'
-      ctx.fillRect(20, 64, Math.min(344, (344 * s.speedKmh) / 320), 24)
-      // Permitted speed tick mark
-      const px = 20 + Math.min(344, (344 * s.permittedKmh) / 320)
-      ctx.fillStyle = '#4ade80'
-      ctx.fillRect(px - 2, 56, 4, 40)
 
-      // Large live km/h readout + ATC permitted block
+      // Permitted speed arc (cyan/green) & overspeed red arc
+      const startA = Math.PI * 0.78
+      const sweep = Math.PI * 1.44
+      ctx.beginPath()
+      ctx.arc(cx, cy, r + 6, startA, startA + sweep)
+      ctx.strokeStyle = 'rgba(148, 197, 255, 0.25)'
+      ctx.lineWidth = 8
+      ctx.stroke()
+
+      const permFrac = Math.min(1, s.permittedKmh / 350)
+      ctx.beginPath()
+      ctx.arc(cx, cy, r + 6, startA, startA + sweep * permFrac)
+      ctx.strokeStyle = over ? '#ef4444' : '#38bdf8'
+      ctx.lineWidth = 8
+      ctx.stroke()
+
+      // Crisp white circular speedometer tick marks (0..350 km/h)
+      for (let i = 0; i <= 35; i++) {
+        const a = startA + (i / 35) * sweep
+        const major = i % 5 === 0
+        const rIn = major ? r - 14 : r - 7
+        ctx.beginPath()
+        ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn)
+        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r)
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = major ? 3 : 1.5
+        ctx.stroke()
+      }
+
+      // Live rotating white KTX-Sancheon speedometer pointer needle
+      const spdFrac = Math.min(1, s.speedKmh / 350)
+      const needleA = startA + spdFrac * sweep
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(needleA)
+      ctx.fillStyle = over ? '#fca5a5' : '#ffffff'
+      ctx.beginPath()
+      ctx.moveTo(-14, -5)
+      ctx.lineTo(r - 12, 0)
+      ctx.lineTo(-14, 5)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+
+      // Center circular hub with live digital km/h readout
+      ctx.beginPath()
+      ctx.arc(cx, cy, 28, 0, Math.PI * 2)
+      ctx.fillStyle = '#0a224d'
+      ctx.fill()
+      ctx.strokeStyle = '#93c5fd'
+      ctx.lineWidth = 2.5
+      ctx.stroke()
       ctx.fillStyle = '#ffffff'
-      ctx.font = 'bold 64px monospace'
-      ctx.fillText(String(Math.round(s.speedKmh)).padStart(3, ' '), 24, 174)
-      ctx.fillStyle = '#94a3b8'
-      ctx.font = 'bold 18px monospace'
-      ctx.fillText('km/h', 150, 174)
-
-      ctx.fillStyle = over ? '#450a0a' : '#052e16'
-      ctx.fillRect(228, 118, 134, 68)
-      ctx.strokeStyle = over ? '#ef4444' : '#22c55e'
-      ctx.strokeRect(228, 118, 134, 68)
-      ctx.fillStyle = over ? '#fca5a5' : '#4ade80'
-      ctx.font = 'bold 46px monospace'
+      ctx.font = 'bold 26px monospace'
       ctx.textAlign = 'center'
-      ctx.fillText(String(s.permittedKmh).padStart(3, '0'), 295, 168)
-      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(String(Math.round(s.speedKmh)), cx, cy + 1)
 
-      ctx.fillStyle = '#cbd5e1'
-      ctx.font = '16px monospace'
-      ctx.fillText(`NEXT: ${String(s.nextTargetKmh).padStart(3, '0')} km/h   TIME ${formatClock(s.elapsedSec)}`, 22, 228)
+      // Bottom target speed & status indicators (matching KORAIL VR DMI bottom!)
+      ctx.fillStyle = '#22c55e'
+      ctx.beginPath()
+      ctx.arc(62, 224, 9, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#e0f2fe'
+      ctx.font = 'bold 18px monospace'
+      ctx.textAlign = 'left'
+      ctx.fillText(`TVM ${String(s.permittedKmh).padStart(3, '0')}  NEXT ${String(s.nextTargetKmh).padStart(3, '0')}`, 88, 225)
       this.leftTex.needsUpdate = true
     }
 

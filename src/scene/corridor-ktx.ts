@@ -512,7 +512,7 @@ export function buildCorridorChunk(
         top.position.set(-TRACK_SEP / 2, 7.2, 0)
         top.castShadow = true
         seg.add(top)
-        const river = new T.Mesh(new T.PlaneGeometry(380, SUB_LEN + 2), mats.water)
+        const river = new T.Mesh(new T.PlaneGeometry(1100, SUB_LEN + 2.5), mats.water)
         river.rotation.x = -Math.PI / 2
         river.position.set(-TRACK_SEP / 2, -11.5, 0)
         seg.add(river)
@@ -539,9 +539,14 @@ export function buildCorridorChunk(
       seg.add(hwy)
     }
 
-    // 5) Organic terrain, real photographic trees (riverside-trees.webp), and Seoul urban skyline
-    if (env !== 'tunnel' && s === 2) {
-      const groundY = env === 'viaduct' || env === 'bridge' ? -13 : -0.55
+    // 5) Organic terrain, real photographic trees, and Seoul urban skyline (NEVER spawn land/buildings/trees on river bridges!)
+    if (env === 'bridge' && s === 2) {
+      // On river bridges (Han River, Anseongcheon): keep river 100% clear of buildings/trees, only distant mountains on far horizon!
+      for (const side of [-1, 1] as const) {
+        seg.add(buildOrganicMountainStrip(side, -13, f.x, f.z, f.yaw, mats.farMountain, side * 220, true))
+      }
+    } else if (env !== 'tunnel' && env !== 'bridge' && s === 2) {
+      const groundY = env === 'viaduct' ? -13 : -0.55
       const nearSeoul = midD < 14500
       const nearRegionalStation = course.stations.some((st) => st.index > 0 && Math.abs(midD - st.d) < 550)
       const isUrban = nearSeoul || nearRegionalStation
@@ -617,24 +622,22 @@ export function buildCorridorChunk(
             apt.position.set(bx, groundY + bh / 2, (hSeed - 0.5) * 40)
             seg.add(apt)
           }
-          // Dense multi-scale forest groves climbing right up the foothills & embankments (skip water on bridges!)
-          if (env !== 'bridge') {
-            for (let t = 0; t < 16; t++) {
-              const tSeed = Math.abs(Math.sin((chunkIndex * 13 + t * 29 + side * 5) * 9.17))
-              const tz = ((t / 16) - 0.5) * CHUNK_LEN + (tSeed - 0.5) * 9
-              const lat = t < 6 ? 13 + tSeed * 24 : 38 + tSeed * 95
-              const tx = side * lat - (side < 0 ? TRACK_SEP : 0)
-              const wx = f.x + tx * cosY + tz * sinY
-              const wz = f.z - tx * sinY + tz * cosY
-              const slopeY = t < 6 ? 0 : ridgeHeight(wx, wz, Math.abs(tx), 1.0) * 0.92
-              const th = 7.6 + tSeed * 9.4
-              const tw = th * 0.96
-              for (const rOff of [0, Math.PI / 2]) {
-                const card = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
-                card.position.set(tx, groundY + slopeY + th * 0.42, tz)
-                card.rotation.y = tSeed * Math.PI + rOff
-                seg.add(card)
-              }
+          // Dense multi-scale forest groves climbing right up the foothills & embankments
+          for (let t = 0; t < 16; t++) {
+            const tSeed = Math.abs(Math.sin((chunkIndex * 13 + t * 29 + side * 5) * 9.17))
+            const tz = ((t / 16) - 0.5) * CHUNK_LEN + (tSeed - 0.5) * 9
+            const lat = t < 6 ? 13 + tSeed * 24 : 38 + tSeed * 95
+            const tx = side * lat - (side < 0 ? TRACK_SEP : 0)
+            const wx = f.x + tx * cosY + tz * sinY
+            const wz = f.z - tx * sinY + tz * cosY
+            const slopeY = t < 6 ? 0 : ridgeHeight(wx, wz, Math.abs(tx), 1.0) * 0.92
+            const th = 7.6 + tSeed * 9.4
+            const tw = th * 0.96
+            for (const rOff of [0, Math.PI / 2]) {
+              const card = new T.Mesh(new T.PlaneGeometry(tw, th), mats.treeFoliage)
+              card.position.set(tx, groundY + slopeY + th * 0.42, tz)
+              card.rotation.y = tSeed * Math.PI + rOff
+              seg.add(card)
             }
           }
 
